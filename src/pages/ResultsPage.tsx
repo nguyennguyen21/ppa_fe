@@ -1,16 +1,21 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { FaCodeCompare, FaMagnifyingGlass, FaSliders, FaXmark } from "react-icons/fa6";
-import type { Submission } from "../data/types";
+import type { PairRelation, Submission } from "../data/types";
 import { useBackendData } from "../shared/hook/backend-data-context";
 import PaginationControl from "../shared/Components/UI/Pagination/PaginationControl";
 import ItemsPerPageSelector from "../shared/Components/UI/Selector/ItemsPerPageSelector";
 import { EmptyState } from "../shared/Components/UI/feedback/StatePanel";
 import { useToast } from "../shared/Components/UI/feedback/Toast";
 import { usePrefs } from "../shared/hook/prefs-context";
+import ExportButtons from "../features/plagiarism/components/ExportButtons";
+import { exportExcel, exportPdf, nowLabel, safeFileName } from "../features/plagiarism/utils/export";
 
 type SortKey = "similarity" | "fileName" | "uploadedAt";
 type LabelFilter = "all" | Submission["label"];
+
+/** Số cặp tương đồng mỗi trang — tránh dựng hàng chục nghìn dòng DOM cùng lúc. */
+const PAIR_PAGE_SIZE = 25;
 
 const labelStyle: Record<Submission["label"], { text: string; bg: string; bar: string }> = {
   plagiarism: { text: "text-red-700", bg: "bg-red-50 ring-red-200", bar: "bg-red-600" },
@@ -20,6 +25,17 @@ const labelStyle: Record<Submission["label"], { text: string; bg: string; bar: s
 
 const labelName = (label: Submission["label"]) =>
   label === "plagiarism" ? "Cần xem lại" : label === "suspicious" ? "Nghi ngờ" : "Không có dấu hiệu";
+
+/** Nhãn mức của một cặp, ưu tiên severity backend và quy về cùng thang với bài nộp. */
+const pairLabel = (p: PairRelation): Submission["label"] => {
+  const severity = p.severity?.toUpperCase();
+  if (severity === "CRITICAL" || severity === "HIGH") return "plagiarism";
+  if (severity === "MEDIUM") return "suspicious";
+  if (severity === "LOW" || severity === "NONE") return "innocent";
+  if (p.similarity >= 75) return "plagiarism";
+  if (p.similarity >= 60) return "suspicious";
+  return "innocent";
+};
 
 const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -46,7 +62,7 @@ export default function ResultsPage() {
   const navigate = useNavigate();
   const toast = useToast();
   // Nguồn dữ liệu THẬT từ backend (UI giữ nguyên 100%).
-  const { submissions: submissions } = useBackendData();
+  const { submissions: submissions, pairs: pairRelations } = useBackendData();
   const { density } = usePrefs();
   const rowPad = density === "compact" ? "p-3" : "p-4";
   const [page, setPage] = useState(1);
@@ -55,6 +71,9 @@ export default function ResultsPage() {
   const [label, setLabel] = useState<LabelFilter>("all");
   const [sort, setSort] = useState<SortKey>("similarity");
   const [selected, setSelected] = useState<string[]>([]);
+  const [classFilter, setClassFilter] = useState("all");
+  const [minPair, setMinPair] = useState(60);
+  const [pairPage, setPairPage] = useState(1);
 
   const stats = useMemo(
     () => ({
@@ -83,9 +102,166 @@ export default function ResultsPage() {
       );
   }, [query, label, sort, submissions]);
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / perPage));
+  const classOptions = useMemo(
+    () =>
+      [...new Set(submissions.map((s) => s.className).filter((c) => c.trim() !== ""))].sort(),
+    [submissions],
+  );
+
+  const classFiltered = useMemo(
+    () =>
+      classFilter === "all"
+        ? filtered
+        : filtered.filter((s) => s.className === classFilter),
+    [filtered, classFilter],
+  );
+
+  const classById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const s of submissions) map.set(s.id, s.className);
+    return map;
+  }, [submissions]);
+
+  const filteredPairs = useMemo(
+    () =>
+      pairRelations
+        .filter((p) => p.similarity >= minPair)
+        .filter((p) => label === "all" || pairLabel(p) === label)
+        .filter(
+          (p) =>
+            classFilter === "all" ||
+            classById.get(p.aId) === classFilter ||
+            classById.get(p.bId) === classFilter,
+        )
+        .filter(
+          (p) =>
+            !query.trim() ||
+            p.aName.toLowerCase().includes(query.toLowerCase()) ||
+            p.bName.toLowerCase().includes(query.toLowerCase()) ||
+            p.aStudent.toLowerCase().includes(query.toLowerCase()) ||
+            p.bStudent.toLowerCase().includes(query.toLowerCase()),
+        )
+        .sort((a, b) => b.similarity - a.similarity),
+    [pairRelations, minPair, label, classFilter, classById, query],
+  );
+
+  const pairTotalPages = Math.max(1, Math.ceil(filteredPairs.length / PAIR_PAGE_SIZE));
+  const safePairPage = Math.min(pairPage, pairTotalPages);
+  const pagedPairs = filteredPairs.slice(
+    (safePairPage - 1) * PAIR_PAGE_SIZE,
+    safePairPage * PAIR_PAGE_SIZE,
+  );
+
+  const handleExcel = async () => {
+    await exportExcel(safeFileName("ppa-ket-qua-dao-van", "xlsx"), [
+      {
+        name: "Bai nop",
+        columns: [
+          { header: "STT", key: "stt", width: 6 },
+          { header: "Tệp", key: "file", width: 18 },
+          { header: "Sinh viên", key: "student", width: 24 },
+          { header: "Mã SV", key: "studentCode", width: 14 },
+          { header: "Lớp", key: "className", width: 10 },
+          { header: "Ngôn ngữ", key: "language", width: 11 },
+          { header: "Mức", key: "label", width: 18 },
+          { header: "Tương đồng (%)", key: "similarity", width: 15 },
+        ],
+        rows: classFiltered.map((s, i) => ({
+          stt: i + 1,
+          file: s.fileName,
+          student: s.studentName,
+          studentCode: s.studentCode,
+          className: s.className,
+          language: s.language,
+          label: labelName(s.label),
+          similarity: s.similarity,
+        })),
+      },
+      {
+        name: "Cap tuong dong",
+        columns: [
+          { header: "STT", key: "stt", width: 6 },
+          { header: "Bài A", key: "aName", width: 18 },
+          { header: "Bài B", key: "bName", width: 18 },
+          { header: "Mức", key: "label", width: 16 },
+          { header: "Tổng (%)", key: "similarity", width: 10 },
+          { header: "Winnowing (%)", key: "winnowing", width: 13 },
+          { header: "TF-IDF (%)", key: "tfidf", width: 11 },
+          { header: "AST-CC (%)", key: "structural", width: 11 },
+          { header: "Đoạn trùng", key: "segments", width: 10 },
+        ],
+        rows: filteredPairs.map((p, i) => ({
+          stt: i + 1,
+          aName: p.aName,
+          bName: p.bName,
+          label: labelName(pairLabel(p)),
+          similarity: p.similarity,
+          winnowing: p.winnowing ?? "",
+          tfidf: p.tfidf ?? "",
+          structural: p.structural ?? "",
+          segments: p.matchingSegments ?? "",
+        })),
+      },
+    ]);
+    toast.success("Đã xuất Excel", "File .xlsx gồm danh sách bài nộp và cặp tương đồng đang lọc.");
+  };
+
+  const handlePdf = () => {
+    const ok = exportPdf({
+      fileName: safeFileName("ppa-ket-qua-dao-van", "pdf"),
+      title: "Báo cáo kết quả đạo văn",
+      subtitle: "Danh sách bài nộp và các cặp mã nguồn tương đồng.",
+      meta: [
+        { label: "Phạm vi", value: `${classFiltered.length} bài nộp` },
+        { label: "Ngưỡng cặp", value: `≥ ${minPair}%` },
+        { label: "Xuất lúc", value: nowLabel() },
+      ],
+      summary: [
+        { label: "Tổng bài", value: `${stats.total}` },
+        { label: "Cần xem lại", value: `${stats.plag}`, tone: "danger" },
+        { label: "Nghi ngờ", value: `${stats.suspicious}`, tone: "warn" },
+        { label: "Cặp tương đồng", value: `${filteredPairs.length}` },
+      ],
+      tables: [
+        {
+          title: "Bài nộp",
+          columns: ["STT", "Tệp", "Sinh viên", "Lớp", "Mức", "Tương đồng"],
+          align: ["right", "left", "left", "left", "left", "right"],
+          rows: classFiltered.map((s, i) => [
+            String(i + 1),
+            s.fileName,
+            s.studentName,
+            s.className,
+            labelName(s.label),
+            `${s.similarity}%`,
+          ]),
+        },
+        {
+          title: "Cặp tương đồng",
+          columns: ["STT", "Bài A", "Bài B", "Mức", "Tổng", "Winnowing", "TF-IDF", "AST-CC"],
+          align: ["right", "left", "left", "left", "right", "right", "right", "right"],
+          rows: filteredPairs.map((p, i) => [
+            String(i + 1),
+            p.aName,
+            p.bName,
+            labelName(pairLabel(p)),
+            `${p.similarity}%`,
+            p.winnowing != null ? `${p.winnowing}%` : "—",
+            p.tfidf != null ? `${p.tfidf}%` : "—",
+            p.structural != null ? `${p.structural}%` : "—",
+          ]),
+        },
+      ],
+      footerNote: "PPA — Báo cáo kết quả đạo văn",
+    });
+    if (!ok) {
+      toast.error("Không mở được bản in", "Hãy cho phép popup của trang rồi thử lại.");
+    }
+  };
+
+  const totalPages = Math.max(1, Math.ceil(classFiltered.length / perPage));
   const safePage = Math.min(page, totalPages);
-  const paged = filtered.slice((safePage - 1) * perPage, safePage * perPage);
+  const paged = classFiltered.slice((safePage - 1) * perPage, safePage * perPage);
 
   const chips: Array<{ id: LabelFilter; label: string; count: number }> = [
     { id: "all", label: "Tất cả", count: stats.total },
@@ -114,17 +290,39 @@ export default function ResultsPage() {
     const first = submissions.find((s) => s.id === selected[0]);
     const second = submissions.find((s) => s.id === selected[1]);
     if (!first || !second) return;
-    navigate(`/compare?a=${encodeURIComponent(first.fileName)}&b=${encodeURIComponent(second.fileName)}`);
+    navigate(`/compare?a=${encodeURIComponent(first.id)}&b=${encodeURIComponent(second.id)}`);
   };
 
   return (
     <div className="space-y-8">
       <div className="border-b border-stone-200/80 pb-6">
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-500">CODEX / Kết quả</p>
+        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-500">PPA / Kết quả</p>
         <h1 className="mt-2 font-serif text-3xl font-semibold tracking-tight text-stone-900 md:text-4xl">Kết quả quét đạo văn</h1>
         <p className="mt-2 max-w-2xl text-sm leading-relaxed text-stone-600">
           Danh sách bài nộp sau khi chuẩn hóa và so sánh. Chọn 2 bài bất kỳ để mở trang đối chiếu song song.
         </p>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex items-center gap-2 text-sm font-medium text-stone-700">
+            Lớp
+            <select
+              value={classFilter}
+              onChange={(e) => { setClassFilter(e.target.value); setPage(1); }}
+              className="rounded-xl border border-stone-200 bg-white px-3 py-2 text-sm font-medium text-stone-700 shadow-sm transition focus:border-stone-900 focus:outline-none focus:ring-2 focus:ring-amber-200"
+              style={{ borderRadius: 12 }}
+            >
+              <option value="all">Tất cả lớp</option>
+              {classOptions.map((c) => (
+                <option key={c} value={c}>{c}</option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <div data-guide="results-export">
+          <ExportButtons onExcel={() => void handleExcel()} onPdf={handlePdf} disabled={classFiltered.length === 0} />
+        </div>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-3">
@@ -177,6 +375,7 @@ export default function ResultsPage() {
             <FaMagnifyingGlass className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-stone-600" />
             <input
               value={query}
+              aria-label="Tìm kiếm bài nộp"
               onChange={(e) => {
                 setQuery(e.target.value);
                 setPage(1);
@@ -191,6 +390,7 @@ export default function ResultsPage() {
             <select
               value={sort}
               onChange={(e) => setSort(e.target.value as SortKey)}
+              aria-label="Sắp xếp danh sách bài nộp"
               className="rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm font-medium text-stone-700 shadow-sm transition focus:border-stone-900 focus:outline-none focus:ring-2 focus:ring-amber-200"
               style={{ borderRadius: 12 }}
             >
@@ -301,7 +501,7 @@ export default function ResultsPage() {
                 </div>
               </div>
               <Link
-                to={`/compare?file=${encodeURIComponent(s.fileName)}`}
+                to={`/compare?file=${encodeURIComponent(s.id)}`}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3 py-1.5 text-xs font-semibold text-stone-700 shadow-sm transition hover:-translate-y-0.5 hover:border-stone-300 hover:bg-stone-50"
               >
                 <FaCodeCompare /> So sánh
@@ -331,8 +531,108 @@ export default function ResultsPage() {
         )}
       </div>
 
+      <section className="space-y-3 rounded-xl border border-stone-200 bg-white p-5 shadow-sm" style={{ borderRadius: 12 }} aria-labelledby="pair-title">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 id="pair-title" className="text-lg font-semibold text-stone-900">Cặp mã nguồn tương đồng</h2>
+            <p className="mt-1 text-xs text-stone-600">
+              Điểm tổng hợp kèm từng phương pháp. Nhấn “So sánh” để mở bằng chứng song song.
+            </p>
+          </div>
+          <label className="flex items-center gap-2 text-xs font-medium text-stone-700">
+            Ngưỡng tương đồng
+            <select
+              value={minPair}
+              onChange={(e) => setMinPair(Number(e.target.value))}
+              className="rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-700 shadow-sm focus:border-stone-900 focus:outline-none"
+            >
+              {[0, 60, 75, 80, 90].map((v) => (
+                <option key={v} value={v}>≥ {v}%</option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        {filteredPairs.length === 0 ? (
+          <p className="rounded-lg border border-dashed border-stone-200 bg-stone-50 px-4 py-6 text-center text-sm text-stone-600">
+            Không có cặp nào đạt ngưỡng {minPair}%. Hãy hạ ngưỡng hoặc xoá bộ lọc tìm kiếm.
+          </p>
+        ) : (
+          <div className="max-h-[520px] overflow-auto rounded-xl border border-stone-100">
+            <table className="w-full min-w-[820px] border-collapse text-xs">
+              <thead>
+                <tr className="sticky top-0 z-10 bg-stone-50 text-left text-stone-600 shadow-[0_1px_0_0_#e7e5e4]">
+                  <th className="px-3 py-2">Bài A</th>
+                  <th className="px-3 py-2">Bài B</th>
+                  <th className="px-3 py-2">Mức</th>
+                  <th className="px-3 py-2 text-right">Tổng</th>
+                  <th className="px-3 py-2 text-right">Winnowing</th>
+                  <th className="px-3 py-2 text-right">TF-IDF</th>
+                  <th className="px-3 py-2 text-right">AST-CC</th>
+                  <th className="px-3 py-2 text-right">Đoạn trùng</th>
+                  <th className="px-3 py-2">
+                    <span className="sr-only">Hành động</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {pagedPairs.map((p) => (
+                  <tr key={p.id} className="border-t border-stone-100 align-top">
+                    <td className="px-3 py-2">
+                      <span className="block max-w-[200px] truncate font-semibold text-stone-800">{p.aName}</span>
+                      <span className="block max-w-[200px] truncate text-stone-500">{p.aStudent || "—"}</span>
+                    </td>
+                    <td className="px-3 py-2">
+                      <span className="block max-w-[200px] truncate font-semibold text-stone-800">{p.bName}</span>
+                      <span className="block max-w-[200px] truncate text-stone-500">{p.bStudent || "—"}</span>
+                    </td>
+                    <td className="px-3 py-2">
+                      <span
+                        className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${labelStyle[pairLabel(p)].bg} ${labelStyle[pairLabel(p)].text}`}
+                      >
+                        {labelName(pairLabel(p))}
+                      </span>
+                    </td>
+                    <td className="px-3 py-2 text-right font-bold text-stone-900">{p.similarity}%</td>
+                    <td className="px-3 py-2 text-right text-stone-700">{p.winnowing != null ? `${p.winnowing}%` : "—"}</td>
+                    <td className="px-3 py-2 text-right text-stone-700">{p.tfidf != null ? `${p.tfidf}%` : "—"}</td>
+                    <td className="px-3 py-2 text-right text-stone-700">{p.structural != null ? `${p.structural}%` : "—"}</td>
+                    <td className="px-3 py-2 text-right text-stone-700">{p.matchingSegments ?? "—"}</td>
+                    <td className="px-3 py-2 text-right">
+                      <Link
+                        to={`/compare?a=${encodeURIComponent(p.aId)}&b=${encodeURIComponent(p.bId)}`}
+                        className="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-stone-700 shadow-sm transition hover:border-stone-300 hover:bg-stone-50"
+                      >
+                        <FaCodeCompare /> So sánh
+                      </Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {filteredPairs.length > PAIR_PAGE_SIZE && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-stone-600">
+              Hiển thị {pagedPairs.length} / {filteredPairs.length} cặp
+            </p>
+            <PaginationControl
+              currentPage={safePairPage}
+              totalPages={pairTotalPages}
+              onPageChange={setPairPage}
+              prevLabel="Trước"
+              nextLabel="Sau"
+              ofPagesLabel="trên {total} trang"
+              size="sm"
+            />
+          </div>
+        )}
+      </section>
+
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-xs text-stone-600">Hiển thị {paged.length} / {filtered.length} bài nộp</p>
+        <p className="text-xs text-stone-600">Hiển thị {paged.length} / {classFiltered.length} bài nộp</p>
         <PaginationControl currentPage={safePage} totalPages={totalPages} onPageChange={setPage} prevLabel="Trước" nextLabel="Sau" ofPagesLabel="trên {total} trang" />
       </div>
     </div>

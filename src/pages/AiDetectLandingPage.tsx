@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   FaArrowRight,
@@ -19,7 +19,7 @@ interface LandingCardData {
     accent: "amber" | "emerald" | "stone";
   };
   entries: number;
-  averageAi: number;
+  averageAi: number | null;
   preview: string[];
   fileName: string;
 }
@@ -64,6 +64,10 @@ const verdictLabel = (averageAi: number) => {
   return `${Math.round(averageAi * 100)}% AI · chưa rõ`;
 };
 
+/** Nhãn backend (human / ai / trung gian / unknown) → nhóm hiển thị của UI. */
+const kindOf = (prediction: string): SampleKind =>
+  prediction.toLowerCase() === "ai" ? "ai" : prediction.toLowerCase() === "human" ? "human" : "mixed";
+
 const isPreviewComment = (line: string) => {
   const trimmed = line.trim();
   return (
@@ -76,7 +80,29 @@ const isPreviewComment = (line: string) => {
 };
 
 export default function AiDetectLandingPage() {
-  const { aiResults } = useBackendData();
+  const { aiResults, getSnippetCode } = useBackendData();
+  const [previews, setPreviews] = useState<Partial<Record<SampleKind, string[]>>>({});
+
+  // Lấy vài dòng đầu của tệp đại diện cho mỗi nhóm từ nội dung code thật.
+  useEffect(() => {
+    let cancelled = false;
+    const kinds: SampleKind[] = ["ai", "human", "mixed"];
+    void (async () => {
+      const next: Partial<Record<SampleKind, string[]>> = {};
+      for (const kind of kinds) {
+        const first = aiResults.find((result) => kindOf(result.prediction) === kind);
+        if (!first) continue;
+        const text = await getSnippetCode(first.codeId);
+        if (text) {
+          next[kind] = text.replace(/\s+$/, "").split("\n").slice(0, 7);
+        }
+      }
+      if (!cancelled) setPreviews(next);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [aiResults, getSnippetCode]);
 
   const cards = useMemo<LandingCardData[]>(() => {
     const infoByKind: Record<SampleKind, { title: string; description: string; accent: "amber" | "emerald" | "stone" }> = {
@@ -97,11 +123,16 @@ export default function AiDetectLandingPage() {
       },
     };
     return (["ai", "human", "mixed"] as SampleKind[]).map((kind) => {
-      const items = aiResults.filter((r) => r.prediction === kind);
+      const items = aiResults.filter((r) => kindOf(r.prediction) === kind);
+      // Chỉ lấy xác suất AI trực tiếp từ backend. `confidence` là độ tin cậy của
+      // nhãn dự đoán, không dùng thay cho xác suất AI.
+      const probabilities = items
+        .map((r) => r.aiProbability)
+        .filter((value): value is number => typeof value === "number" && Number.isFinite(value));
       const averageAi =
-        items.length > 0
-          ? items.reduce((sum, r) => sum + (r.confidence ?? 0), 0) / items.length
-          : 0;
+        probabilities.length > 0
+          ? probabilities.reduce((sum, value) => sum + value, 0) / probabilities.length
+          : null;
       const first = items[0];
       const info = infoByKind[kind];
       return {
@@ -112,11 +143,11 @@ export default function AiDetectLandingPage() {
         },
         entries: items.length,
         averageAi,
-        preview: [],
+        preview: previews[kind] ?? [],
         fileName: first?.fileName ?? "Chưa có tệp",
       };
     });
-  }, [aiResults]);
+  }, [aiResults, previews]);
 
   return (
     <div className="space-y-8">
@@ -124,7 +155,7 @@ export default function AiDetectLandingPage() {
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-stone-200/80 pb-6">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-500">
-            CODEX / Phân loại
+            PPA / Phân loại
           </p>
           <h1 className="mt-2 font-serif text-3xl font-semibold tracking-tight text-stone-900 md:text-4xl">
             Chọn mã nguồn để phân tích
@@ -186,7 +217,7 @@ export default function AiDetectLandingPage() {
                     <span
                       className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ${accent.chip}`}
                     >
-                      {verdictLabel(card.averageAi)}
+                      {card.averageAi == null ? "Chưa đủ dữ liệu" : verdictLabel(card.averageAi)}
                     </span>
                   )}
                 </div>

@@ -64,6 +64,8 @@ const PaginationControl: React.FC<PaginationControlProps> = ({
   // Đảm bảo currentPage nằm trong khoảng hợp lệ
   const safeCurrentPage = Math.max(1, Math.min(currentPage, totalPages));
   const displayTotal = Math.min(totalPages, maxSelectOptions);
+  // Mỗi bộ phân trang cần id riêng: trang có thể hiển thị nhiều bộ cùng lúc.
+  const selectId = React.useId();
 
   const handlePrev = () => {
     if (safeCurrentPage > 1) onPageChange(safeCurrentPage - 1);
@@ -105,17 +107,17 @@ const PaginationControl: React.FC<PaginationControlProps> = ({
   const currentSize = sizeClasses[size];
 
   return (
-    <nav aria-label="Page navigation" className={className}>
+    <nav aria-label="Phân trang" className={className}>
       <form 
         className={`mx-auto flex items-center ${containerSpacing}`}
         onSubmit={(e) => e.preventDefault()} // Ngăn reload form
       >
         {/* 1. Page Selector Dropdown */}
-        <label htmlFor="page-select" className="sr-only">
-          Select page
+        <label htmlFor={selectId} className="sr-only">
+          Chọn trang
         </label>
         <select
-          id="page-select"
+          id={selectId}
           value={safeCurrentPage}
           onChange={handleSelectChange}
           className={`block rounded-md border shadow-sm transition-colors focus:outline-none focus:ring-2 ${selectBgColor} ${selectBorderColor} ${textColor} ${currentSize.select} ${selectFocusRing}`}
@@ -134,6 +136,7 @@ const PaginationControl: React.FC<PaginationControlProps> = ({
         <input
           type="text"
           readOnly
+          aria-label="Tổng số trang"
           value={ofPagesLabel.replace("{total}", totalPages.toString())}
           className={`block rounded-md border shadow-sm cursor-not-allowed ${inputBgColor} ${inputBorderColor} ${textColor} opacity-70 ${currentSize.input}`}
         />

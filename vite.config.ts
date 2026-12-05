@@ -35,6 +35,11 @@ export default defineConfig({
               name: 'react-vendor',
               test: /node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler)[\\/]/,
             },
+            {
+              // Tách phần ngôn ngữ của CodeMirror để trang AI Detect tải shell nhẹ trước.
+              name: 'codemirror-languages',
+              test: /node_modules[\\/](@codemirror[\\/]lang-|@lezer[\\/](cpp|java|python|javascript|common|highlight|xml|html|css|json))[\\/]/,
+            },
           ],
         },
       },

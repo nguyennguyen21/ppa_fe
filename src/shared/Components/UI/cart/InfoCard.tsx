@@ -80,7 +80,7 @@ const InfoCard: React.FC<InfoCardProps> = ({
   return (
     <div
       onClick={onCardClick}
-      className={`${cardBgColor} ${sizeClasses[size]} rounded-xl border border-stone-200 shadow-sm flex items-start gap-4 transition-colors duration-150 hover:shadow-md hover:border-stone-300 ${
+      className={`${cardBgColor} ${sizeClasses[size]} min-w-0 rounded-xl border border-stone-200 shadow-sm flex items-start gap-4 transition-colors duration-150 hover:shadow-md hover:border-stone-300 ${
         onCardClick ? "cursor-pointer" : ""
       }`}
     >

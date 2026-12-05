@@ -23,4 +23,11 @@ export interface PairRelation {
   aStudent: string;
   bStudent: string;
   similarity: number;
+  /** Điểm từng phương pháp (0..100) nếu backend cung cấp. */
+  winnowing?: number;
+  tfidf?: number;
+  structural?: number;
+  /** Số đoạn trùng do backend báo cáo. */
+  matchingSegments?: number;
+  severity?: string;
 }

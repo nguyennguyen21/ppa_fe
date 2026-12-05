@@ -7,52 +7,52 @@ interface PageMeta {
 }
 
 const DEFAULT_META: PageMeta = {
-  title: "CODEX — Chống đạo văn học thuật",
+  title: "PPA — Chống đạo văn học thuật",
   description:
-    "CODEX giúp giảng viên phát hiện đạo văn mã nguồn, phân loại code do AI sinh, so sánh bài nộp và xuất báo cáo.",
+    "PPA giúp giảng viên phát hiện đạo văn mã nguồn, phân loại code do AI sinh, so sánh bài nộp và xuất báo cáo.",
 };
 
 const META: Record<string, PageMeta> = {
   "/dashboard": {
-    title: "Tổng quan đợt quét — CODEX",
+    title: "Tổng quan đợt quét — PPA",
     description:
       "Theo dõi số bài nộp, mức tương đồng cao nhất và các nhóm bài cần xem lại trước khi chấm.",
   },
   "/upload": {
-    title: "Nạp bài nộp — CODEX",
+    title: "Nạp bài nộp — PPA",
     description:
       "Tải lên file, thư mục hoặc zip để chạy một đợt quét đạo văn. Hệ thống tách zip và hiển thị từng file.",
   },
   "/results": {
-    title: "Kết quả quét đạo văn — CODEX",
+    title: "Kết quả quét đạo văn — PPA",
     description:
       "Lọc, tìm kiếm và so sánh các bài nộp theo mức tương đồng, trạng thái và thông tin sinh viên.",
   },
   "/compare": {
-    title: "So sánh hai đoạn code — CODEX",
+    title: "So sánh hai đoạn code — PPA",
     description:
       "Đối chiếu trực tiếp hai bài nộp ở mức dòng, xem đoạn giống nhau và tỉ lệ tương đồng.",
   },
   "/relations": {
-    title: "Biểu đồ quan hệ bài nộp — CODEX",
+    title: "Biểu đồ quan hệ bài nộp — PPA",
     description:
       "Trực quan hoá các cặp bài tương đồng, cụm liên kết và mức độ liên hệ giữa các bài nộp.",
   },
   "/ai-detect/kho-mau": {
-    title: "Kho kết quả phân tích — CODEX",
+    title: "Kho kết quả phân tích — PPA",
     description: "Danh sách kết quả phân loại AI, người viết và hỗn hợp do backend trả về.",
   },
   "/ai-detect/cum": {
-    title: "Mô hình cụm — CODEX",
+    title: "Mô hình cụm — PPA",
     description: "Xem các bài đã phân tích được gom cụm theo đặc trưng chỉ số và trực quan hoá PCA.",
   },
   "/ai-detect/analyze": {
-    title: "Phân tích mã nguồn — CODEX",
+    title: "Phân tích mã nguồn — PPA",
     description:
       "Dán hoặc nạp mã nguồn để xem kết quả phân loại AI/người viết, tín hiệu nổi bật và 34 chỉ số.",
   },
   "/profile": {
-    title: "Hồ sơ giảng viên — CODEX",
+    title: "Hồ sơ giảng viên — PPA",
     description: "Quản lý thông tin giảng viên và lịch sử quét bài nộp.",
   },
 };

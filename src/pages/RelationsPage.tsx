@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent, WheelEvent } from "react";
+import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, WheelEvent } from "react";
 import {
   FaArrowRight,
   FaChartSimple,
@@ -21,6 +21,7 @@ import { Link } from "react-router-dom";
 import type { Submission } from "../data/types";
 import type { PairRelation } from "../data/types";
 import { useBackendData } from "../shared/hook/backend-data-context";
+import PaginationControl from "../shared/Components/UI/Pagination/PaginationControl";
 import { useToast } from "../shared/Components/UI/feedback/Toast";
 
 // ---------------------------------------------------------------------------
@@ -45,6 +46,9 @@ interface Node {
 
 const W = 920;
 const H = 560;
+
+/** Số cặp mỗi trang của bảng thay thế biểu đồ. */
+const TABLE_PAGE_SIZE = 20;
 
 const toneFill: Record<Tone, string> = {
   innocent: "var(--node-innocent)",
@@ -317,6 +321,7 @@ export default function RelationsPage() {
   const [threshold, setThreshold] = useState(DEFAULT_THRESHOLD);
   const [showSingletons, setShowSingletons] = useState(true);
   const [active, setActive] = useState<string | null>(null);
+  const [draggingNode, setDraggingNode] = useState<string | null>(null);
   const [focusedNode, setFocusedNode] = useState<string | null>(null);
   const [paused, setPaused] = useState(false);
   const [panning, setPanning] = useState(false);
@@ -333,10 +338,14 @@ export default function RelationsPage() {
   // Bổ sung: bật/tắt lớp tô sáng quan hệ và cặp đang được rê chuột trên biểu đồ.
   const [highlightRelations, setHighlightRelations] = useState(true);
   const [highlightPair, setHighlightPair] = useState<string | null>(null);
+  const [tablePage, setTablePage] = useState(1);
   const svgRef = useRef<SVGSVGElement>(null);
   const dragRef = useRef<string | null>(null);
   const panRef = useRef<{ x: number; y: number; originX: number; originY: number } | null>(null);
   const movedRef = useRef(false);
+  const wasActiveOnPointerDownRef = useRef(false);
+  const interactionFrameRef = useRef<number | null>(null);
+  const pendingPointerRef = useRef<{ x: number; y: number } | null>(null);
 
   const nodes = useMemo(() => buildNodes(submissions, pairRelations), [submissions, pairRelations]);
   const nodeOf = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
@@ -358,7 +367,19 @@ export default function RelationsPage() {
   const [view, setView] = useState<ViewTransform>(() =>
     fitTransform(defaultVisiblePoints),
   );
+  // Luôn đọc transform mới nhất trong lúc kéo, tránh dùng closure cũ giữa hai frame.
+  const viewRef = useRef(view);
   const clusters = initialLayout.clusters;
+
+  useEffect(() => {
+    viewRef.current = view;
+  }, [view]);
+
+  useEffect(() => () => {
+    if (interactionFrameRef.current !== null) {
+      cancelAnimationFrame(interactionFrameRef.current);
+    }
+  }, []);
 
   useEffect(() => {
     const svg = svgRef.current;
@@ -379,6 +400,13 @@ export default function RelationsPage() {
   const visibleIds = new Set(visibleEdges.flatMap((p) => [p.aId, p.bId]));
   const visibleNodes = nodes.filter(
     (n) => showSingletons || visibleIds.has(n.id) || active === n.id,
+  );
+
+  const tableTotalPages = Math.max(1, Math.ceil(visibleEdges.length / TABLE_PAGE_SIZE));
+  const safeTablePage = Math.min(tablePage, tableTotalPages);
+  const pagedEdges = visibleEdges.slice(
+    (safeTablePage - 1) * TABLE_PAGE_SIZE,
+    safeTablePage * TABLE_PAGE_SIZE,
   );
 
   const activeNode = active ? nodeOf.get(active) : null;
@@ -404,72 +432,101 @@ export default function RelationsPage() {
   // Bổ sung: danh sách cặp nổi bật dùng cho lớp tô sáng quan hệ.
   const topPairs = [...visibleEdges].sort((a, b) => b.similarity - a.similarity).slice(0, 5);
 
-  const toWorld = (event: MouseEvent<SVGSVGElement>) => {
+  const toWorld = (clientX: number, clientY: number) => {
     const rect = svgRef.current?.getBoundingClientRect();
     if (!rect) return null;
-    const sx = ((event.clientX - rect.left) / rect.width) * W;
-    const sy = ((event.clientY - rect.top) / rect.height) * H;
-    return { x: (sx - view.x) / view.k, y: (sy - view.y) / view.k };
+    const sx = ((clientX - rect.left) / rect.width) * W;
+    const sy = ((clientY - rect.top) / rect.height) * H;
+    const currentView = viewRef.current;
+    return { x: (sx - currentView.x) / currentView.k, y: (sy - currentView.y) / currentView.k };
   };
 
-  const onNodeStart = (id: string) => {
+  const onNodeStart = (id: string, event: ReactPointerEvent<SVGGElement>) => {
+    wasActiveOnPointerDownRef.current = active === id;
     if (paused) {
+      setDraggingNode(null);
       setActive(id);
       return;
     }
+    event.currentTarget.ownerSVGElement?.setPointerCapture(event.pointerId);
     dragRef.current = id;
+    setDraggingNode(id);
     movedRef.current = false;
     setActive(id);
   };
 
-  const onSvgMouseDown = (event: MouseEvent<SVGSVGElement>) => {
+  const onSvgPointerDown = (event: ReactPointerEvent<SVGSVGElement>) => {
     if ((event.target as Element).closest("[data-node]")) return;
+    if (event.button !== 0) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
     panRef.current = {
       x: event.clientX,
       y: event.clientY,
-      originX: view.x,
-      originY: view.y,
+      originX: viewRef.current.x,
+      originY: viewRef.current.y,
     };
     movedRef.current = false;
     setPanning(true);
   };
 
-  const onMove = (event: MouseEvent<SVGSVGElement>) => {
+  // Gộp nhiều pointermove thành tối đa một cập nhật React mỗi frame màn hình.
+  const flushPointerMove = () => {
+    const pointer = pendingPointerRef.current;
+    if (!pointer) return;
+    pendingPointerRef.current = null;
+
     if (panRef.current) {
-      movedRef.current = true;
       const rect = svgRef.current?.getBoundingClientRect();
       if (!rect) return;
-      const dx = ((event.clientX - panRef.current.x) / rect.width) * W;
-      const dy = ((event.clientY - panRef.current.y) / rect.height) * H;
-      setView((current) => ({
-        ...current,
-        x: panRef.current ? panRef.current.originX + dx : current.x,
-        y: panRef.current ? panRef.current.originY + dy : current.y,
-      }));
+      movedRef.current = true;
+      const dx = ((pointer.x - panRef.current.x) / rect.width) * W;
+      const dy = ((pointer.y - panRef.current.y) / rect.height) * H;
+      setView({
+        ...viewRef.current,
+        x: panRef.current.originX + dx,
+        y: panRef.current.originY + dy,
+      });
       return;
     }
 
-    if (!dragRef.current) return;
-    movedRef.current = true;
-    const point = toWorld(event);
-    if (!point) return;
     const id = dragRef.current;
+    if (!id) return;
+    const point = toWorld(pointer.x, pointer.y);
+    if (!point) return;
+    movedRef.current = true;
     setPlaced((current) => {
-      const p = current.get(id);
-      if (!p) return current;
+      const previous = current.get(id);
+      if (!previous) return current;
       const next = new Map(current);
       next.set(id, {
-        ...p,
-        x: Math.max(18, Math.min(W - 18, point.x)),
-        y: Math.max(18, Math.min(H - 18, point.y)),
+        ...previous,
+        x: clamp(point.x, 18, W - 18),
+        y: clamp(point.y, 18, H - 18),
       });
       return next;
     });
   };
 
+  const onPointerMove = (event: ReactPointerEvent<SVGSVGElement>) => {
+    if (!panRef.current && !dragRef.current) return;
+    pendingPointerRef.current = { x: event.clientX, y: event.clientY };
+    if (interactionFrameRef.current !== null) return;
+    interactionFrameRef.current = requestAnimationFrame(() => {
+      interactionFrameRef.current = null;
+      flushPointerMove();
+    });
+  };
+
   const onUp = () => {
+    if (interactionFrameRef.current !== null) {
+      cancelAnimationFrame(interactionFrameRef.current);
+      interactionFrameRef.current = null;
+    }
+    flushPointerMove();
     dragRef.current = null;
+    setDraggingNode(null);
     panRef.current = null;
+    pendingPointerRef.current = null;
     setPanning(false);
   };
 
@@ -615,7 +672,7 @@ export default function RelationsPage() {
   return (
     <div className="space-y-8">
       <div className="border-b border-stone-200/80 pb-6">
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-500">CODEX / Quan hệ</p>
+        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-500">PPA / Quan hệ</p>
         <h1 className="mt-2 flex items-center gap-2 font-serif text-3xl font-semibold tracking-tight text-stone-900 md:text-4xl">
           <FaChartSimple className="text-stone-600" /> Biểu đồ quan hệ bài đạo văn
         </h1>
@@ -773,11 +830,11 @@ export default function RelationsPage() {
               className="block w-full select-none"
               role="img"
               aria-label="Biểu đồ quan hệ các bài nộp"
-              onMouseDown={onSvgMouseDown}
-              onMouseMove={onMove}
-              onMouseUp={onUp}
-              onMouseLeave={onUp}
-              style={{ cursor: panning ? "grabbing" : "grab" }}
+              onPointerDown={onSvgPointerDown}
+              onPointerMove={onPointerMove}
+              onPointerUp={onUp}
+              onPointerCancel={onUp}
+              style={{ cursor: panning ? "grabbing" : "grab", touchAction: "none" }}
             >
               <g transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
                 {visibleEdges.map((e) => {
@@ -893,14 +950,16 @@ export default function RelationsPage() {
                       role="button"
                       aria-label={`${n.fileName}, ${n.studentName}, tương đồng cao nhất ${n.best}%`}
                       opacity={dim ? 0.4 : 1}
-                      className="transition-opacity duration-150 outline-none"
+                      className={`relation-node transition-opacity duration-150 outline-none ${draggingNode === n.id ? "is-dragging" : ""}`}
                       style={{ cursor: paused ? "pointer" : "grab" }}
-                      onMouseDown={() => onNodeStart(n.id)}
+                      onPointerDown={(event) => onNodeStart(n.id, event)}
                       onMouseEnter={() => setFocusedNode(n.id)}
                       onFocus={() => setFocusedNode(n.id)}
                       onBlur={() => setFocusedNode(null)}
                       onClick={() => {
-                        if (!movedRef.current) setActive(selected ? null : n.id);
+                        if (!movedRef.current) {
+                          setActive(wasActiveOnPointerDownRef.current ? null : n.id);
+                        }
                         movedRef.current = false;
                       }}
                       onKeyDown={(event) => {
@@ -920,7 +979,7 @@ export default function RelationsPage() {
                         r={focusedNode === n.id ? p.r + 2 : p.r}
                         fill={toneFill[n.tone]}
                         stroke={selected || focusedNode === n.id ? "currentColor" : "none"}
-                        className={selected || focusedNode === n.id ? "text-stone-900" : ""}
+                        className={`relation-node__core ${selected || focusedNode === n.id ? "text-stone-900" : ""}`}
                         strokeWidth={selected || focusedNode === n.id ? 2 : 0}
                       />
                       {shouldShowLabel(n.id) && (
@@ -1018,13 +1077,14 @@ export default function RelationsPage() {
           </div>
 
           {showTable && (
-            <div className="mt-4 overflow-auto border border-stone-200" style={{ borderRadius: 10 }} role="region" aria-label="Bảng cặp tương đồng">
-              <table className="w-full border-collapse text-xs">
+            <>
+            <div className="mt-4 max-h-[480px] overflow-auto border border-stone-200" style={{ borderRadius: 10 }} role="region" aria-label="Bảng cặp tương đồng">
+              <table className="w-full min-w-[760px] border-collapse text-xs">
                 <caption className="p-3 text-left text-stone-600">
                   {visibleEdges.length} cặp có tương đồng ≥ {threshold}% (dạng bảng thay cho biểu đồ).
                 </caption>
                 <thead>
-                  <tr className="bg-stone-50 text-left text-stone-600 dark:bg-stone-800 dark:text-stone-300">
+                  <tr className="sticky top-0 z-10 bg-stone-50 text-left text-stone-600 shadow-[0_1px_0_0_#e7e5e4] dark:bg-stone-800 dark:text-stone-300">
                     <th className="px-3 py-2">Bài A</th>
                     <th className="px-3 py-2">Sinh viên A</th>
                     <th className="px-3 py-2">Bài B</th>
@@ -1034,20 +1094,28 @@ export default function RelationsPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {visibleEdges.map((e) => {
+                  {pagedEdges.map((e) => {
                     const na = nodeOf.get(e.aId);
                     const nb = nodeOf.get(e.bId);
                     if (!na || !nb) return null;
                     return (
                       <tr key={e.id} className="border-t border-stone-100 dark:border-stone-700">
-                        <td className="px-3 py-2 font-medium">{na.fileName}</td>
-                        <td className="px-3 py-2">{na.studentName}</td>
-                        <td className="px-3 py-2 font-medium">{nb.fileName}</td>
-                        <td className="px-3 py-2">{nb.studentName}</td>
+                        <td className="px-3 py-2 font-medium">
+                          <span className="block max-w-[200px] truncate" title={na.fileName}>{na.fileName}</span>
+                        </td>
+                        <td className="px-3 py-2">
+                          <span className="block max-w-[160px] truncate" title={na.studentName}>{na.studentName || "—"}</span>
+                        </td>
+                        <td className="px-3 py-2 font-medium">
+                          <span className="block max-w-[200px] truncate" title={nb.fileName}>{nb.fileName}</span>
+                        </td>
+                        <td className="px-3 py-2">
+                          <span className="block max-w-[160px] truncate" title={nb.studentName}>{nb.studentName || "—"}</span>
+                        </td>
                         <td className="px-3 py-2 text-right font-bold">{e.similarity}%</td>
                         <td className="px-3 py-2">
                           <Link
-                            to={`/compare?a=${encodeURIComponent(na.fileName)}&b=${encodeURIComponent(nb.fileName)}`}
+                            to={`/compare?a=${encodeURIComponent(na.id)}&b=${encodeURIComponent(nb.id)}`}
                             className="font-semibold text-stone-700 hover:text-stone-900 dark:text-stone-300 dark:hover:text-white"
                           >
                             So sánh
@@ -1059,6 +1127,23 @@ export default function RelationsPage() {
                 </tbody>
               </table>
             </div>
+            {visibleEdges.length > TABLE_PAGE_SIZE && (
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs text-stone-600">
+                  Hiển thị {pagedEdges.length} / {visibleEdges.length} cặp
+                </p>
+                <PaginationControl
+                  currentPage={safeTablePage}
+                  totalPages={tableTotalPages}
+                  onPageChange={setTablePage}
+                  prevLabel="Trước"
+                  nextLabel="Sau"
+                  ofPagesLabel="trên {total} trang"
+                  size="sm"
+                />
+              </div>
+            )}
+            </>
           )}
         </section>
 
@@ -1105,7 +1190,7 @@ export default function RelationsPage() {
                         {e.similarity}%
                       </span>
                       <Link
-                        to={`/compare?a=${encodeURIComponent(activeNode.fileName)}&b=${encodeURIComponent(other.fileName)}`}
+                        to={`/compare?a=${encodeURIComponent(activeNode.id)}&b=${encodeURIComponent(other.id)}`}
                         className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-stone-300 px-2 py-1 text-xs font-semibold text-stone-700 hover:bg-stone-50"
                         title="So sánh hai bài này"
                       >

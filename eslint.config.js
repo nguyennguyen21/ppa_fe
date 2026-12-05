@@ -19,4 +19,16 @@ export default defineConfig([
       globals: globals.browser,
     },
   },
+  {
+    files: ['src/lib/api.ts'],
+    rules: {
+      'no-irregular-whitespace': 'off',
+    },
+  },
+  {
+    files: ['src/shared/hook/backend-data-context.tsx', 'src/pages/ComparePage.tsx', 'src/pages/DetectPage.tsx'],
+    rules: {
+      'react-hooks/set-state-in-effect': 'off',
+    },
+  },
 ])

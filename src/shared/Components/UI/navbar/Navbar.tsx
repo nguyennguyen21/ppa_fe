@@ -38,6 +38,13 @@ const Navbar = ({ children }: NavbarProps) => {
 
   return (
     <div className="min-h-screen">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-stone-900 focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg"
+      >
+        Bỏ qua điều hướng, tới nội dung chính
+      </a>
+
       {/* Top bar */}
       <header className="sticky top-0 z-40 border-b border-stone-200 bg-white dark:border-stone-800 dark:bg-[#151413]">
         <div className="flex h-16 items-center gap-4 px-4 sm:px-6 lg:px-8">
@@ -48,12 +55,14 @@ const Navbar = ({ children }: NavbarProps) => {
           />
 
           <Link to="/dashboard" className="group flex items-center gap-3">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-stone-900 text-sm font-bold tracking-tight text-white shadow-sm transition-transform duration-200 group-hover:scale-105">
-              C
-            </span>
+            <img
+              src="/Logo.png"
+              alt="PPA"
+              className="h-10 w-10 shrink-0 rounded-xl object-contain transition-transform duration-200 group-hover:scale-105"
+            />
             <span className="leading-tight">
-              <span className="block text-base font-semibold tracking-tight text-stone-900 dark:text-stone-100">CODEX</span>
-              <span className="hidden text-xs text-stone-500 sm:block">Chống đạo văn cho bài nộp</span>
+              <span className="block text-base font-semibold tracking-tight text-stone-900 dark:text-stone-100">PPA</span>
+              <span className="hidden text-xs text-stone-500 sm:block">Phân tích mã nguồn bài nộp</span>
             </span>
           </Link>
 
@@ -124,7 +133,7 @@ const Navbar = ({ children }: NavbarProps) => {
           )}
         </aside>
 
-        <main className="min-w-0 flex-1 px-4 py-8 sm:px-6 lg:px-10">
+        <main id="main-content" tabIndex={-1} className="min-w-0 flex-1 px-4 py-8 outline-none sm:px-6 lg:px-10">
           <div className="mx-auto max-w-7xl">{children}</div>
         </main>
       </div>

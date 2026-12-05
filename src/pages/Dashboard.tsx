@@ -7,6 +7,7 @@ import { useBackendData, languageFromFileName } from "../shared/hook/backend-dat
 import { type Verdict } from "../features/plagiarism/utils/aiClassify";
 import { EmptyState } from "../shared/Components/UI/feedback/StatePanel";
 import InfoCard from "../shared/Components/UI/cart/InfoCard";
+import PaginationControl from "../shared/Components/UI/Pagination/PaginationControl";
 import ClustersCard from "../shared/Components/UI/cart/ClustersCard";
 import SubmissionsList from "../shared/Components/UI/list/submitlist";
 import ExportButtons from "../features/plagiarism/components/ExportButtons";
@@ -86,6 +87,9 @@ type AiSort = "newest" | "highest-ai" | "lowest-ai";
 type AiView = "bars" | "table";
 type StatsMode = "plagiarism" | "ai";
 
+/** Số tệp thống kê AI mỗi trang — tránh dựng toàn bộ kho tệp trong một lần render. */
+const AI_PAGE_SIZE = 10;
+
 interface AiSampleStat {
   sample: LibrarySample;
   aiProbability: number;
@@ -117,24 +121,22 @@ function AiStatsSection() {
   const [minAi, setMinAi] = useState(0);
   const [sort, setSort] = useState<AiSort>("newest");
   const [view, setView] = useState<AiView>("bars");
+  const [aiPage, setAiPage] = useState(1);
 
   const stats = useMemo<AiSampleStat[]>(() => {
     const fromBackend = aiResults.map((result) => {
       const verdict: Verdict = result.prediction === "ai" ? "ai" : result.prediction === "human" ? "human" : "unclear";
       const confidence = result.confidence ?? 0;
-      // Uu tien aiProbability truc tiep tu backend; chi suy ra khi thieu.
-      const aiProbability =
-        typeof result.aiProbability === "number" && Number.isFinite(result.aiProbability)
-          ? result.aiProbability
-          : verdict === "ai"
-            ? confidence
-            : verdict === "human"
-              ? 1 - confidence
-              : confidence;
+      // Chi dung xac suat AI truc tiep tu backend; khong suy ra tu confidence
+      // (confidence khong dong nghia voi xac suat AI). Neu thieu -> chua du can cu.
+      const hasProbability =
+        typeof result.aiProbability === "number" && Number.isFinite(result.aiProbability);
+      const aiProbability = hasProbability ? (result.aiProbability as number) : 0.5;
+      const finalVerdict: Verdict = hasProbability ? verdict : "unclear";
       const humanProbability = 1 - aiProbability;
       const sample: LibrarySample = {
         id: `be:${result.codeId}`,
-        kind: verdict === "ai" ? "ai" : verdict === "human" ? "human" : "mixed",
+        kind: finalVerdict === "ai" ? "ai" : finalVerdict === "human" ? "human" : "mixed",
         fileName: result.fileName,
         title: result.fileName,
         description: `BE · ${Math.round(confidence * 100)}% · ${result.suspiciousLineCount}/${result.totalLines} dòng nghiêng`,
@@ -147,7 +149,7 @@ function AiStatsSection() {
         sample,
         aiProbability,
         humanProbability,
-        verdict,
+        verdict: finalVerdict,
         confidence,
         language: languageFromFileName(result.fileName),
         codeLineCount: result.totalLines,
@@ -179,6 +181,13 @@ function AiStatsSection() {
           : b.sample.uploadedAt.localeCompare(a.sample.uploadedAt),
     );
   }, [stats, kindFilter, classFilter, verdictFilter, minAi, sort]);
+
+  const aiTotalPages = Math.max(1, Math.ceil(filtered.length / AI_PAGE_SIZE));
+  const safeAiPage = Math.min(aiPage, aiTotalPages);
+  const pagedFiltered = filtered.slice(
+    (safeAiPage - 1) * AI_PAGE_SIZE,
+    safeAiPage * AI_PAGE_SIZE,
+  );
 
   const summary = useMemo(() => {
     const total = filtered.length;
@@ -299,7 +308,7 @@ function AiStatsSection() {
         <div className="rounded-xl border border-stone-900 bg-stone-900 p-5 shadow-sm" style={{ borderRadius: 12 }}>
           <p className="text-xs font-semibold uppercase tracking-wide text-white">AI tạo — nền đen</p>
           <p className="mt-1 font-serif text-2xl font-semibold text-white">{summary.ai} tệp</p>
-          <p className="mt-1 text-xs text-stone-300">Xác suất AI TB {summary.avgAi}%</p>
+          <p className="mt-1 text-xs text-stone-200">Xác suất AI TB {summary.avgAi}%</p>
         </div>
         <div className="rounded-xl border-2 border-stone-900 bg-white p-5 shadow-sm" style={{ borderRadius: 12 }}>
           <p className="text-xs font-semibold uppercase tracking-wide text-stone-900">Người viết — nền trắng viền đen</p>
@@ -491,7 +500,7 @@ function AiStatsSection() {
           <div className="lg:col-span-3">
             {view === "bars" ? (
               <div className="space-y-2.5">
-              {filtered.map((item) => (
+              {pagedFiltered.map((item) => (
                 <div key={item.sample.id} className="flex flex-wrap items-center gap-3">
                   <span className={`h-2 w-2 shrink-0 rounded-full ${verdictDot(item.verdict)}`} />
                   <Link
@@ -534,7 +543,7 @@ function AiStatsSection() {
                     </tr>
                   </thead>
                   <tbody>
-                    {filtered.map((item) => (
+                    {pagedFiltered.map((item) => (
                       <tr key={item.sample.id} className="border-t border-stone-100 align-top">
                         <td className="px-3 py-2">
                           <span className="font-mono font-semibold text-stone-800">{item.sample.fileName}</span>
@@ -560,6 +569,23 @@ function AiStatsSection() {
           </div>
           </div>
 
+          {filtered.length > AI_PAGE_SIZE && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-stone-600">
+                Hiển thị {pagedFiltered.length} / {filtered.length} tệp
+              </p>
+              <PaginationControl
+                currentPage={safeAiPage}
+                totalPages={aiTotalPages}
+                onPageChange={setAiPage}
+                prevLabel="Trước"
+                nextLabel="Sau"
+                ofPagesLabel="trên {total} trang"
+                size="sm"
+              />
+            </div>
+          )}
+
           {topSignals.length > 0 && (
             <div className="mt-5 border-t border-stone-100 pt-4">
               <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">Tín hiệu nổi bật trong các tệp đang lọc</p>
@@ -567,7 +593,7 @@ function AiStatsSection() {
                 {topSignals.map((signal) => (
                   <div key={signal.label} className={`border px-3 py-2 ${signal.weight > 0 ? "border-stone-900 bg-stone-900" : "border-stone-300 bg-white"}`} style={{ borderRadius: 10 }}>
                     <p className={`truncate text-xs font-semibold ${signal.weight > 0 ? "text-white" : "text-stone-800"}`} title={signal.label}>{signal.label}</p>
-                    <p className={`mt-1 text-xs ${signal.weight > 0 ? "text-stone-300" : "text-stone-600"}`}>Xuất hiện {signal.count} lần</p>
+                    <p className={`mt-1 text-xs ${signal.weight > 0 ? "text-stone-200" : "text-stone-600"}`}>Xuất hiện {signal.count} lần</p>
                     <p className={`mt-1 text-xs font-bold ${signal.weight > 0 ? "text-white" : "text-stone-900"}`}>
                       {signal.weight > 0 ? "■ Nghiêng AI" : "□ Nghiêng người viết"}
                     </p>
@@ -680,16 +706,26 @@ export default function Dashboard() {
           { header: "Sinh viên A", key: "aStudent", width: 24 },
           { header: "Bài B", key: "bName", width: 14 },
           { header: "Sinh viên B", key: "bStudent", width: 24 },
-          { header: "Tương đồng (%)", key: "similarity", width: 15 },
+          { header: "Tổng (%)", key: "similarity", width: 10 },
+          { header: "Winnowing (%)", key: "winnowing", width: 13 },
+          { header: "TF-IDF (%)", key: "tfidf", width: 11 },
+          { header: "AST-CC (%)", key: "structural", width: 11 },
+          { header: "Đoạn trùng", key: "segments", width: 10 },
         ],
-        rows: pairRelations.map((p, i) => ({
-          stt: i + 1,
-          aName: p.aName,
-          aStudent: p.aStudent,
-          bName: p.bName,
-          bStudent: p.bStudent,
-          similarity: p.similarity,
-        })),
+        rows: [...pairRelations]
+          .sort((x, y) => y.similarity - x.similarity)
+          .map((p, i) => ({
+            stt: i + 1,
+            aName: p.aName,
+            aStudent: p.aStudent,
+            bName: p.bName,
+            bStudent: p.bStudent,
+            similarity: p.similarity,
+            winnowing: p.winnowing ?? "",
+            tfidf: p.tfidf ?? "",
+            structural: p.structural ?? "",
+            segments: p.matchingSegments ?? "",
+          })),
       },
     ]);
     toast.success("Đã xuất báo cáo Excel", "File .xlsx gồm 3 sheet đã được tải xuống.");
@@ -715,17 +751,22 @@ export default function Dashboard() {
       tables: [
         {
           title: "Các cặp bài tương đồng cao",
-          columns: ["STT", "Bài A", "Sinh viên A", "Bài B", "Sinh viên B", "Tương đồng"],
-          align: ["right", "left", "left", "left", "left", "right"],
-          rows: pairRelations.map((p, i) => [
-            String(i + 1),
-            p.aName,
-            p.aStudent,
-            p.bName,
-            p.bStudent,
-            `${p.similarity}%`,
-          ]),
-          note: "Sắp xếp theo mức tương đồng giảm dần.",
+          columns: ["STT", "Bài A", "Sinh viên A", "Bài B", "Sinh viên B", "Tổng", "Winnowing", "TF-IDF", "AST-CC"],
+          align: ["right", "left", "left", "left", "left", "right", "right", "right", "right"],
+          rows: [...pairRelations]
+            .sort((x, y) => y.similarity - x.similarity)
+            .map((p, i) => [
+              String(i + 1),
+              p.aName,
+              p.aStudent,
+              p.bName,
+              p.bStudent,
+              `${p.similarity}%`,
+              p.winnowing != null ? `${p.winnowing}%` : "—",
+              p.tfidf != null ? `${p.tfidf}%` : "—",
+              p.structural != null ? `${p.structural}%` : "—",
+            ]),
+          note: "Sắp xếp theo mức tương đồng giảm dần. Dấu — nghĩa là backend chưa trả điểm cho phương pháp đó.",
         },
         {
           title: "Danh sách bài nộp",
@@ -742,7 +783,7 @@ export default function Dashboard() {
           ]),
         },
       ],
-      footerNote: "CODEX · Báo cáo tổng quan đợt quét",
+      footerNote: "PPA · Báo cáo tổng quan đợt quét",
     });
 
     if (!ok) {
@@ -757,7 +798,7 @@ export default function Dashboard() {
     <div className="space-y-8">
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-stone-200/80 pb-6">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-500">CODEX / Tổng quan</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-500">PPA / Tổng quan</p>
           <h1 className="mt-2 font-serif text-3xl font-semibold tracking-tight text-stone-900 md:text-4xl">Tổng quan đợt quét</h1>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-stone-600">
             Theo dõi số bài nộp, mức tương đồng cao nhất và các nhóm bài cần xem lại trước khi chấm.
@@ -801,7 +842,7 @@ export default function Dashboard() {
           <span className="flex items-center gap-2 text-sm font-semibold">
             <FaFileLines size={14} /> Thống kê đạo văn
           </span>
-          <span className={`mt-1 block text-xs leading-relaxed ${statsMode === "plagiarism" ? "text-stone-300" : "text-stone-600"}`}>
+          <span className={`mt-1 block text-xs leading-relaxed ${statsMode === "plagiarism" ? "text-stone-200" : "text-stone-600"}`}>
             {submissions.length} bài nộp · {plag} cần xem lại · TB {average}% · cao nhất {highest}%
           </span>
         </button>
@@ -852,12 +893,52 @@ export default function Dashboard() {
         </>
       ) : (
         <>
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
         <InfoCard title="Tổng bài nộp" value={submissions.length} valueSuffix="bài" icon={<FaFileLines size={20} />} iconBgColor="bg-stone-100" iconColor="text-stone-700" showLink={false} />
         <InfoCard title="Cần xem lại" value={plag} valueSuffix="bài" valueColor="text-red-700" icon={<FaTriangleExclamation size={20} />} iconBgColor="bg-red-50" iconColor="text-red-700" showLink={false} />
         <InfoCard title="Tương đồng cao nhất" value={highest} valueSuffix="%" icon={<FaChartSimple size={20} />} iconBgColor="bg-amber-50" iconColor="text-amber-700" showLink={false} />
+        <InfoCard title="Tổng cặp so sánh" value={pairRelations.length} valueSuffix="cặp" icon={<FaCodeCompare size={20} />} iconBgColor="bg-violet-50" iconColor="text-violet-700" showLink={false} />
         <InfoCard title="Sinh viên" value={studentCount} valueSuffix="người" icon={<FaUsers size={20} />} iconBgColor="bg-emerald-50" iconColor="text-emerald-700" showLink={false} />
       </div>
+
+      <section className="rounded-xl border border-stone-200 bg-white p-6 shadow-sm" style={{ borderRadius: 12 }} aria-labelledby="top-pairs-title">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="top-pairs-title" className="flex items-center gap-2 text-sm font-semibold text-stone-900">
+            <FaCodeCompare className="text-stone-500" /> Cặp tương đồng cao nhất
+          </h2>
+          <Link to="/results" className="inline-flex items-center gap-1 text-xs font-semibold text-stone-700 hover:text-stone-900">
+            Xem tất cả <FaArrowRight className="text-xs" />
+          </Link>
+        </div>
+        {pairRelations.length === 0 ? (
+          <p className="mt-3 text-sm text-stone-600">Chưa có cặp tương đồng nào được tính.</p>
+        ) : (
+          <ul className="mt-4 divide-y divide-stone-100">
+            {[...pairRelations]
+              .sort((x, y) => y.similarity - x.similarity)
+              .slice(0, 5)
+              .map((p) => (
+                <li key={p.id} className="flex flex-wrap items-center gap-3 py-2.5 text-sm">
+                  <span className="min-w-0 flex-1 truncate font-semibold text-stone-800">
+                    {p.aName} ↔ {p.bName}
+                  </span>
+                  <span className="text-xs text-stone-500">
+                    {p.aStudent || "—"} vs {p.bStudent || "—"}
+                  </span>
+                  <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-bold ${p.similarity >= 80 ? "bg-red-50 text-red-700" : p.similarity >= 60 ? "bg-amber-50 text-amber-800" : "bg-stone-100 text-stone-700"}`}>
+                    {p.similarity}%
+                  </span>
+                  <Link
+                    to={`/compare?a=${encodeURIComponent(p.aId)}&b=${encodeURIComponent(p.bId)}`}
+                    className="shrink-0 text-xs font-semibold text-stone-700 hover:text-stone-900"
+                  >
+                    So sánh
+                  </Link>
+                </li>
+              ))}
+          </ul>
+        )}
+      </section>
 
       <div className="grid gap-6 lg:grid-cols-2">
         <DashboardDonut plag={plag} suspicious={suspicious} innocent={innocent} />
