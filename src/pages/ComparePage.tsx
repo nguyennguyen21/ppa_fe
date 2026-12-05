@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { RefObject } from "react";
 import { useSearchParams } from "react-router-dom";
 import { FaArrowLeft, FaArrowsLeftRight, FaCheck, FaCodeCompare, FaCopy, FaLink, FaPrint } from "react-icons/fa6";
 import type { Submission } from "../data/types";
@@ -140,7 +141,11 @@ function scoreLines(aText: string, bText: string) {
   const toLines = (lines: string[], scores: number[]): ScoredLine[] =>
     lines.map((text, i) => ({ text, score: scores[i] ?? 0, blank: isBlank(text) }));
 
-  return { a: toLines(la, scoreA), b: toLines(lb, scoreB) };
+  const matchAnchors = [...matchOfA.entries()]
+    .map(([i, j]) => ({ i, j }))
+    .sort((x, y) => x.i - y.i);
+
+  return { a: toLines(la, scoreA), b: toLines(lb, scoreB), anchors: matchAnchors };
 }
 
 /** Tỉ lệ giống — chỉ tính trên dòng có nội dung. */
@@ -164,6 +169,10 @@ function shadeSide(score: number, side: "A" | "B", blank: boolean) {
 const LINE_H = 20; // khớp leading-5
 const PAD_Y = 12; // khớp py-3
 const VIEW_H = 300; // chiều cao tối đa; ngắn hơn thì khung co theo code
+// Tệp rất dài: chỉ dựng DOM cho vùng đang nhìn thấy (cộng đoạn đệm) để không
+// tạo hàng chục nghìn phần tử cho cột số dòng và lớp tô sáng.
+const WINDOW_THRESHOLD = 600;
+const OVERSCAN = 80;
 
 function CodeEditor({
   code,
@@ -171,25 +180,52 @@ function CodeEditor({
   scoredLines,
   side,
   colorBlind,
+  scrollRef,
+  onScroll,
 }: {
   code: string;
   onChange: (v: string) => void;
   scoredLines: ScoredLine[];
   side: "A" | "B";
   colorBlind: boolean;
+  scrollRef?: RefObject<HTMLDivElement | null>;
+  onScroll?: () => void;
 }) {
   const contentH = scoredLines.length * LINE_H + PAD_Y * 2;
   const longest = scoredLines.reduce((m, l) => Math.max(m, l.text.length), 0);
   const sameCount = matchedCount(scoredLines);
   const blankCount = scoredLines.filter((l) => l.blank).length;
 
+  const [scrollTop, setScrollTop] = useState(0);
+  const windowed = scoredLines.length > WINDOW_THRESHOLD;
+  const firstLine = windowed
+    ? Math.max(0, Math.floor((scrollTop - PAD_Y) / LINE_H) - OVERSCAN)
+    : 0;
+  const lastLine = windowed
+    ? Math.min(scoredLines.length, Math.ceil((scrollTop + VIEW_H) / LINE_H) + OVERSCAN)
+    : scoredLines.length;
+  const visibleLines = windowed ? scoredLines.slice(firstLine, lastLine) : scoredLines;
+  const offsetY = firstLine * LINE_H;
+
+  // Đổi bài/đổi tệp có thể làm vùng cuộn nhảy về đầu — đồng bộ lại cửa sổ dòng.
+  useEffect(() => {
+    const element = scrollRef?.current;
+    if (element) setScrollTop(element.scrollTop);
+  }, [scoredLines, scrollRef]);
+
+  const handleScroll = () => {
+    const element = scrollRef?.current;
+    if (element && windowed) setScrollTop(element.scrollTop);
+    onScroll?.();
+  };
+
   return (
     <div className="overflow-hidden rounded-xl border border-stone-200 bg-white shadow-sm" style={{ borderRadius: 12 }}>
-      <div className="flex items-center justify-between gap-3 border-b border-stone-100 bg-stone-50 px-3 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-100 bg-stone-50 px-3 py-2">
         <span className="text-xs font-semibold uppercase tracking-wide text-stone-600">
           {side} · {scoredLines.length} dòng
         </span>
-        <span className="flex items-center gap-2 text-xs text-stone-500">
+        <span className="flex flex-wrap items-center gap-2 text-xs text-stone-500">
           <span
             className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-semibold"
             style={{
@@ -208,7 +244,9 @@ function CodeEditor({
         Nhờ vậy màu nền luôn bám đúng dòng khi cuộn, và không lệch padding.
       */}
       <div
-        className="relative bg-white"
+        ref={scrollRef}
+        onScroll={handleScroll}
+        className="relative overscroll-contain bg-white"
         style={{ height: Math.min(VIEW_H, contentH), overflow: "auto" }}
       >
         <div
@@ -217,28 +255,30 @@ function CodeEditor({
         >
           {/* Cột số dòng — dính bên trái khi cuộn ngang */}
           <div
-            className="sticky left-0 z-20 shrink-0 select-none border-r border-stone-100 bg-white px-2 text-right font-mono text-[13px] leading-5 text-stone-300"
+            className="sticky left-0 z-20 shrink-0 select-none border-r border-stone-100 bg-white px-2 text-right font-mono text-[13px] leading-5 text-stone-500"
             style={{ height: contentH, paddingTop: PAD_Y, paddingBottom: PAD_Y }}
             aria-hidden
           >
-            {scoredLines.map((_, i) => (
-              <div key={i} style={{ height: LINE_H }}>
-                {i + 1}
-              </div>
-            ))}
+            <div style={{ marginTop: offsetY }}>
+              {visibleLines.map((_, index) => (
+                <div key={firstLine + index} style={{ height: LINE_H }}>
+                  {firstLine + index + 1}
+                </div>
+              ))}
+            </div>
           </div>
 
           <div className="relative min-w-0 flex-1" style={{ height: contentH }}>
             {/* Lớp highlight NẰM DƯỚI chữ code */}
             <div className="pointer-events-none absolute inset-0 z-0" aria-hidden>
-              <div style={{ paddingTop: PAD_Y, paddingBottom: PAD_Y }}>
-                {scoredLines.map((l, i) => {
+              <div style={{ paddingTop: PAD_Y + offsetY, paddingBottom: PAD_Y }}>
+                {visibleLines.map((l, index) => {
                   const bg = shadeSide(l.score, side, l.blank);
                   const matched = !l.blank && l.score >= SIM_THRESHOLD;
                   const strong = l.score >= STRONG_MATCH;
                   return (
                     <div
-                      key={i}
+                      key={firstLine + index}
                       className={matched && colorBlind ? "cmp-match-line" : undefined}
                       style={{
                         height: LINE_H,
@@ -334,17 +374,82 @@ export default function ComparePage() {
   const [codeA, setCodeA] = useState("");
   const [codeB, setCodeB] = useState("");
   const [copied, setCopied] = useState<"A" | "B" | null>(null);
+  const [matchIndex, setMatchIndex] = useState(-1);
+  const scrollARef = useRef<HTMLDivElement>(null);
+  const scrollBRef = useRef<HTMLDivElement>(null);
+  const syncingScroll = useRef(false);
 
   // Cách chọn bài: chọn 1 trong 2 option
   const [pickMode, setPickMode] = useState<"pair" | "manual">("pair");
   const [selPair, setSelPair] = useState(pairRelations[0]?.id ?? "");
 
   const scored = useMemo(() => scoreLines(codeA, codeB), [codeA, codeB]);
-  const pctA = similarity(scored.a);
-  const pctB = similarity(scored.b);
-  const currentPct = Math.round((pctA + pctB) / 2);
+  const localPctA = similarity(scored.a);
+  const localPctB = similarity(scored.b);
+  // Điểm tổng hợp là dữ liệu THẬT của backend cho đúng cặp bài đang mở.
+  // Chỉ khi backend không có cặp này (người dùng tự chọn 2 bài bất kỳ) mới
+  // dùng điểm ước lượng cục bộ để không làm trống giao diện.
+  const backendPair = useMemo(() => {
+    if (!a || !b) return undefined;
+    return pairRelations.find(
+      (pair) =>
+        (pair.aId === a.id && pair.bId === b.id) || (pair.aId === b.id && pair.bId === a.id),
+    );
+  }, [pairRelations, a, b]);
+  const backendPct = backendPair ? Math.round(backendPair.similarity) : null;
+  const pctA = backendPct ?? localPctA;
+  const pctB = backendPct ?? localPctB;
+  const currentPct = backendPct ?? Math.round((localPctA + localPctB) / 2);
 
-  const open = async (x: Submission, y: Submission) => {
+  // Các đoạn trùng liên tiếp (gộp các dòng khớp sát nhau thành một đoạn).
+  const segments = useMemo(() => {
+    const anchors = scored.anchors;
+    const groups: Array<{ i: number; j: number }> = [];
+    for (let k = 0; k < anchors.length; k += 1) {
+      const cur = anchors[k]!;
+      const prev = anchors[k - 1];
+      if (k === 0 || cur.i - prev!.i > 2 || cur.j - prev!.j > 2) {
+        groups.push(cur);
+      }
+    }
+    return groups;
+  }, [scored.anchors]);
+
+  const goToMatch = (direction: -1 | 1) => {
+    if (segments.length === 0) return;
+    const next =
+      matchIndex < 0
+        ? direction === 1
+          ? 0
+          : segments.length - 1
+        : (matchIndex + direction + segments.length) % segments.length;
+    setMatchIndex(next);
+    const seg = segments[next]!;
+    // Chặn đồng bộ cuộn trong lúc nhảy để hai bên giữ đúng dòng tương ứng của đoạn.
+    syncingScroll.current = true;
+    if (scrollARef.current) scrollARef.current.scrollTop = Math.max(0, seg.i * LINE_H - LINE_H);
+    if (scrollBRef.current) scrollBRef.current.scrollTop = Math.max(0, seg.j * LINE_H - LINE_H);
+    requestAnimationFrame(() => {
+      syncingScroll.current = false;
+    });
+  };
+
+  const syncScroll = (source: "A" | "B") => {
+    if (syncingScroll.current) return;
+    const from = source === "A" ? scrollARef.current : scrollBRef.current;
+    const to = source === "A" ? scrollBRef.current : scrollARef.current;
+    if (!from || !to) return;
+    const fromMax = from.scrollHeight - from.clientHeight;
+    const toMax = to.scrollHeight - to.clientHeight;
+    if (fromMax <= 0 || toMax <= 0) return;
+    syncingScroll.current = true;
+    to.scrollTop = (from.scrollTop / fromMax) * toMax;
+    requestAnimationFrame(() => {
+      syncingScroll.current = false;
+    });
+  };
+
+  const open = useCallback(async (x: Submission, y: Submission) => {
     setA(x);
     setB(y);
     setView("compare");
@@ -371,16 +476,18 @@ export default function ComparePage() {
     } catch {
       toast.error("Lỗi khi tải code", "Không nhận được nội dung code từ backend.");
     }
-  };
+  }, [getSnippetCode, toast]);
 
-  // Vào thẳng màn so sánh khi URL có ?a=&b= (hoặc ?file=) — ban đầu chưa có code, tải thật.
+  // Vào thẳng màn so sánh khi URL có ?a=&b= (hoặc ?file=) — dữ liệu backend
+  // có thể về sau khi trang đã mount, nên chờ danh sách sẵn sàng rồi mới mở.
+  const openedInitialRef = useRef<string | null>(null);
   useEffect(() => {
-    if (initial.view === "compare" && initial.a && initial.b) {
-      void open(initial.a, initial.b);
-    }
-    // chỉ chạy lúc mount
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    if (initial.view !== "compare" || !initial.a || !initial.b) return;
+    const key = `${initial.a.id}-${initial.b.id}`;
+    if (openedInitialRef.current === key) return;
+    openedInitialRef.current = key;
+    void open(initial.a, initial.b);
+  }, [initial, open]);
 
   const swap = () => {
     if (!a || !b) return;
@@ -438,7 +545,7 @@ export default function ComparePage() {
     return (
       <div className="space-y-8">
         <div className="border-b border-stone-200/80 pb-6">
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-500">CODEX / So sánh</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-500">PPA / So sánh</p>
           <h1 className="mt-2 flex items-center gap-2 font-serif text-3xl font-semibold tracking-tight text-stone-900 md:text-4xl">
             <FaCodeCompare className="text-stone-600" /> Chọn hai bài để đối chiếu
           </h1>
@@ -451,19 +558,19 @@ export default function ComparePage() {
         <div className="grid gap-3 sm:grid-cols-2" role="group" aria-label="Cách chọn hai bài">
           <button {...modeCard("pair")}>
             <span className="flex items-center gap-2 text-sm font-semibold">
-              <FaLink className={pickMode === "pair" ? "text-stone-300" : "text-stone-500"} />
+              <FaLink className={pickMode === "pair" ? "text-stone-200" : "text-stone-500"} />
               Cặp có điểm tương đồng cao
             </span>
-            <span className={`mt-1 block text-xs ${pickMode === "pair" ? "text-stone-300" : "text-stone-600"}`}>
+            <span className={`mt-1 block text-xs ${pickMode === "pair" ? "text-stone-200" : "text-stone-600"}`}>
               Chọn từ danh sách cặp hệ thống đã phát hiện.
             </span>
           </button>
           <button {...modeCard("manual")}>
             <span className="flex items-center gap-2 text-sm font-semibold">
-              <FaArrowsLeftRight className={pickMode === "manual" ? "text-stone-300" : "text-stone-500"} />
+              <FaArrowsLeftRight className={pickMode === "manual" ? "text-stone-200" : "text-stone-500"} />
               Tự chọn hai bài
             </span>
-            <span className={`mt-1 block text-xs ${pickMode === "manual" ? "text-stone-300" : "text-stone-600"}`}>
+            <span className={`mt-1 block text-xs ${pickMode === "manual" ? "text-stone-200" : "text-stone-600"}`}>
               Bấm chọn ô bài A và bài B trong danh sách.
             </span>
           </button>
@@ -479,7 +586,7 @@ export default function ComparePage() {
                 id="pair-select"
                 value={selectedPair?.p.id ?? ""}
                 onChange={(e) => setSelPair(e.target.value)}
-                className="min-w-[320px] flex-1 rounded-xl border border-stone-300 bg-white px-3 py-2.5 text-sm text-stone-800 shadow-sm transition focus:border-stone-900 focus:outline-none focus:ring-2 focus:ring-amber-200"
+                className="min-w-0 flex-1 rounded-xl border border-stone-300 bg-white px-3 py-2.5 text-sm text-stone-800 shadow-sm transition focus:border-stone-900 focus:outline-none focus:ring-2 focus:ring-amber-200"
               >
                 {pairOptions.map(({ p, left, right }) => (
                   <option key={p.id} value={p.id}>
@@ -547,7 +654,7 @@ export default function ComparePage() {
                             </span>
                             <span
                               className={`mt-0.5 block truncate text-xs ${
-                                active ? "text-stone-300" : "text-stone-600"
+                                active ? "text-stone-200" : "text-stone-600"
                               }`}
                             >
                               {s.studentCode} · Lớp {s.className} · {labelText(s.label)}
@@ -597,12 +704,12 @@ export default function ComparePage() {
     <div className="space-y-8">
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-stone-200/80 pb-6">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-500">CODEX / So sánh</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-500">PPA / So sánh</p>
           <h1 className="mt-2 flex items-center gap-2 font-serif text-3xl font-semibold tracking-tight text-stone-900 md:text-4xl">
             <FaCodeCompare className="text-stone-600" /> So sánh hai đoạn code
           </h1>
         </div>
-        <div className="flex items-center gap-4 rounded-xl border border-stone-200 bg-white px-5 py-3 shadow-sm" style={{ borderRadius: 12 }}>
+        <div className="flex max-w-full flex-wrap items-center gap-3 rounded-xl border border-stone-200 bg-white px-4 py-3 shadow-sm sm:px-5" style={{ borderRadius: 12 }}>
           <div className="text-right">
             <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">Tương đồng</p>
             <p className="font-serif text-3xl font-semibold text-red-700">{currentPct}%</p>
@@ -663,6 +770,34 @@ export default function ComparePage() {
         ))}
       </div>
 
+      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-stone-200 bg-white px-4 py-3 text-xs shadow-sm" style={{ borderRadius: 12 }}>
+        <span className="font-semibold text-stone-700">Đoạn trùng</span>
+        <span className="text-stone-600">{segments.length > 0 ? `${Math.max(0, matchIndex) + 1}/${segments.length}` : "0"}</span>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => goToMatch(-1)}
+            disabled={segments.length === 0}
+            className="rounded-lg border border-stone-200 bg-white px-2.5 py-1 font-semibold text-stone-700 transition hover:border-stone-300 hover:bg-stone-50 disabled:opacity-40"
+            aria-label="Đoạn trùng trước"
+          >
+            ← Trước
+          </button>
+          <button
+            type="button"
+            onClick={() => goToMatch(1)}
+            disabled={segments.length === 0}
+            className="rounded-lg border border-stone-200 bg-white px-2.5 py-1 font-semibold text-stone-700 transition hover:border-stone-300 hover:bg-stone-50 disabled:opacity-40"
+            aria-label="Đoạn trùng tiếp theo"
+          >
+            Sau →
+          </button>
+        </div>
+        <span className="ml-auto text-stone-500">
+          Cuộn hai bên được đồng bộ. Nhấn Trước/Sau để nhảy tới từng đoạn trùng.
+        </span>
+      </div>
+
       <div className="grid gap-5 lg:grid-cols-2">
         <section className={`min-w-0 space-y-3 ${mobileTab === "B" ? "hidden lg:block" : ""}`}>
           <div className="flex items-center justify-between">
@@ -671,7 +806,7 @@ export default function ComparePage() {
               {copied === "A" ? <FaCheck className="text-emerald-600" /> : <FaCopy />} {copied === "A" ? "Đã sao chép" : "Sao chép"}
             </button>
           </div>
-          <CodeEditor code={codeA} onChange={setCodeA} scoredLines={scored.a} side="A" colorBlind={colorBlind} />
+          <CodeEditor code={codeA} onChange={setCodeA} scoredLines={scored.a} side="A" colorBlind={colorBlind} scrollRef={scrollARef} onScroll={() => syncScroll("A")} />
         </section>
 
         <section className={`min-w-0 space-y-3 ${mobileTab === "A" ? "hidden lg:block" : ""}`}>
@@ -681,7 +816,7 @@ export default function ComparePage() {
               {copied === "B" ? <FaCheck className="text-emerald-600" /> : <FaCopy />} {copied === "B" ? "Đã sao chép" : "Sao chép"}
             </button>
           </div>
-          <CodeEditor code={codeB} onChange={setCodeB} scoredLines={scored.b} side="B" colorBlind={colorBlind} />
+          <CodeEditor code={codeB} onChange={setCodeB} scoredLines={scored.b} side="B" colorBlind={colorBlind} scrollRef={scrollBRef} onScroll={() => syncScroll("B")} />
         </section>
       </div>
 
@@ -711,6 +846,24 @@ export default function ComparePage() {
       </div>
 
       {/* Bảng diff dạng chữ cho screen reader / người dùng không thấy màu */}
+      <details className="rounded-xl border border-stone-200 bg-white p-5 shadow-sm" style={{ borderRadius: 12 }}>
+        <summary className="cursor-pointer text-sm font-semibold text-stone-900">Phương pháp phát hiện đoạn trùng</summary>
+        <div className="mt-3 space-y-2 text-xs leading-relaxed text-stone-600">
+          <p>
+            Mỗi dòng được chuẩn hóa và tách thành token. Độ giống của cặp dòng tính bằng hệ số Dice
+            (2 × số token chung / tổng token hai dòng) và chỉ tính trên dòng có nội dung, bỏ qua dòng trống.
+          </p>
+          <p>
+            Các dòng có độ giống ≥ 75% được ghép thành cặp tương ứng; các đoạn liền mạch được nối tiếp
+            khi vị trí dòng hai bên giữ nguyên khoảng lệch. Điểm ≥ 90% hiển thị đậm hơn (giống mạnh).
+          </p>
+          <p>
+            Điểm phần trăm mỗi bài là tỉ lệ dòng có nội dung được ghép khớp. Đây là chỉ báo hỗ trợ giảng viên,
+            không thay thế đánh giá thủ công dựa trên bằng chứng.
+          </p>
+        </div>
+      </details>
+
       <details className="rounded-xl border border-stone-200 bg-white p-5 shadow-sm" style={{ borderRadius: 12 }}>
         <summary className="cursor-pointer text-sm font-semibold text-stone-900">Xem dạng bảng (cho trình đọc màn hình)</summary>
         <table className="mt-3 w-full border-collapse text-xs">

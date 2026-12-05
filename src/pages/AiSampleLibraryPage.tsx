@@ -9,7 +9,7 @@ import {
   FaWandMagicSparkles,
 } from "react-icons/fa6";
 import type { LibrarySample, SampleKind } from "../data/aiSampleTypes";
-import { useBackendData } from "../shared/hook/backend-data-context";
+import { useBackendData, type AiFileResult } from "../shared/hook/backend-data-context";
 import {
   analyzeCode,
   analyzeLine,
@@ -68,15 +68,42 @@ const verdictChip = (analysis: AnalysisResult) => {
   };
 };
 
+/** Nhãn kết luận lấy trực tiếp từ backend (không suy từ confidence). */
+const backendVerdictChip = (result: AiFileResult) => {
+  const probability = result.aiProbability;
+  if (typeof probability !== "number" || !Number.isFinite(probability)) {
+    return { text: "Chưa đủ dữ liệu", className: "bg-stone-100 text-stone-700 ring-stone-200" };
+  }
+  const pct = Math.round(probability * 100);
+  if (result.prediction === "ai") {
+    return { text: `${pct}% AI`, className: "bg-amber-50 text-amber-800 ring-amber-200" };
+  }
+  if (result.prediction === "human") {
+    return {
+      text: `${Math.round((1 - probability) * 100)}% người viết`,
+      className: "bg-emerald-50 text-emerald-800 ring-emerald-200",
+    };
+  }
+  return { text: `${pct}% AI · chưa rõ`, className: "bg-stone-100 text-stone-700 ring-stone-200" };
+};
+
 const previewLines = (code: string) =>
   code.replace(/\s+$/, "").split("\n").slice(0, 7);
 
-function SampleCard({ sample, code }: { sample: LibrarySample; code?: string }) {
+function SampleCard({
+  sample,
+  code,
+  backend,
+}: {
+  sample: LibrarySample;
+  code?: string;
+  backend?: AiFileResult;
+}) {
   const meta = kindMeta[sample.kind];
   const Icon = meta.icon;
   const content = code ?? sample.code;
   const analysis = useMemo(() => analyzeCode(content), [content]);
-  const verdict = verdictChip(analysis);
+  const verdict = backend ? backendVerdictChip(backend) : verdictChip(analysis);
   const preview = previewLines(content);
   const lineTones = useMemo(
     () => preview.map((line, index) => analyzeLine(line, analysis.language, index + 1).tone),
@@ -197,6 +224,10 @@ export default function AiSampleLibraryPage() {
   );
 
   const samples: LibrarySample[] = beSamples;
+  const resultById = useMemo(
+    () => new Map(aiResults.map((result) => [`be:${result.codeId}`, result])),
+    [aiResults],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -256,7 +287,7 @@ export default function AiSampleLibraryPage() {
       <div className="border-b border-stone-200/80 pb-6">
         <div className="flex items-center justify-between gap-3">
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-500">
-            CODEX / Kho kết quả
+            PPA / Kho kết quả
           </p>
           <div className="flex items-center gap-2">
             <Link
@@ -327,7 +358,12 @@ export default function AiSampleLibraryPage() {
       {visible.length > 0 ? (
         <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-2">
           {visible.map((sample) => (
-            <SampleCard key={sample.id} sample={sample} code={sample.id.startsWith("be:") ? beCodes[sample.id] : undefined} />
+            <SampleCard
+              key={sample.id}
+              sample={sample}
+              code={sample.id.startsWith("be:") ? beCodes[sample.id] : undefined}
+              backend={resultById.get(sample.id)}
+            />
           ))}
         </div>
       ) : (

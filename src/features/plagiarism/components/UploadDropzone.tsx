@@ -17,6 +17,8 @@ export interface UploadedFile {
   path: string; // đường dẫn đầy đủ (đối với file zip/folder)
   /** Nội dung đã đọc sẵn để xem trước và xử lý khi quét. */
   text?: string;
+  /** Nhãn nguồn tự suy ra từ tên file/đường dẫn; không nhận diện được thì Unknown. */
+  actorType?: "human" | "ai" | "unknown";
 }
 
 interface Props {
@@ -26,6 +28,16 @@ interface Props {
 }
 
 const MAX_PREVIEW_CHARS = 600_000;
+
+const ALLOWED_EXT = new Set([
+  "c", "h", "cpp", "cc", "cxx", "hpp", "py", "java", "js", "ts",
+  "cs", "go", "rs", "rb", "php", "swift", "kt", "scala",
+]);
+
+const hasCodeExtension = (name: string) => {
+  const match = /\.([a-zA-Z0-9]+)$/.exec(name);
+  return match ? ALLOWED_EXT.has(match[1]!.toLowerCase()) : false;
+};
 
 export default function UploadDropzone({ files, onFilesChange, maxSizeMB = 100 }: Props) {
   const [zipLoading, setZipLoading] = useState<string | null>(null);
@@ -47,45 +59,60 @@ export default function UploadDropzone({ files, onFilesChange, maxSizeMB = 100 }
   const handleDrop = async (accepted: File[]) => {
     const collected: UploadedFile[] = [];
 
+    let skipped = 0;
     for (const f of accepted) {
       const lower = f.name.toLowerCase();
       if (lower.endsWith(".zip")) {
         setZipLoading(f.name);
         try {
           const entries = await listZipFilesWithSize(f);
-          if (entries.length > 0) {
+          const codeEntries = entries.filter((entry) => hasCodeExtension(entry.name));
+          skipped += entries.length - codeEntries.length;
+          if (codeEntries.length > 0) {
             collected.push(
-              ...entries.map((entry) => ({
+              ...codeEntries.map((entry) => ({
                 id: `${f.name}::${entry.path}`,
                 name: entry.name,
                 size: entry.size,
                 type: "zip" as const,
-                path: entry.path,
+                path: `${f.name}/${entry.path}`,
                 text: entry.text?.slice(0, MAX_PREVIEW_CHARS),
+                actorType: "unknown" as const,
               })),
             );
             toast.success(`Đã tách ${entries.length} file từ ${f.name}`);
           } else {
-            collected.push({ id: `${f.name}::${f.name}`, name: f.name, size: formatSize(f.size), type: "zip", path: f.name });
-            toast.info("Không tìm thấy file mã nguồn trong zip", "Zip vẫn được giữ để bạn kiểm tra lại.");
+            toast.info("Không tìm thấy file mã nguồn trong zip", `${f.name} không chứa file mã nguồn hợp lệ.`);
           }
         } catch {
-          collected.push({ id: `${f.name}::${f.name}`, name: f.name, size: formatSize(f.size), type: "zip", path: f.name });
           toast.error("Không đọc được file zip", "File có thể bị hỏng hoặc dùng định dạng nén không hỗ trợ.");
         } finally {
           setZipLoading(null);
         }
       } else {
+        if (!hasCodeExtension(f.name)) {
+          skipped += 1;
+          continue;
+        }
+        const filePath = (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name;
         const text = await f.text().catch(() => "");
         collected.push({
           id: `${f.name}::${f.name}`,
           name: f.name,
           size: formatSize(f.size),
           type: "file",
-          path: f.name,
+          path: filePath,
           text: text.slice(0, MAX_PREVIEW_CHARS),
+          actorType: "unknown" as const,
         });
       }
+    }
+
+    if (skipped > 0) {
+      toast.info(
+        `Đã bỏ qua ${skipped} file không phải mã nguồn`,
+        "Chỉ nhận .c .cpp .h .py .java .js .ts .cs .go .rs .rb .php .swift .kt .scala",
+      );
     }
 
     if (collected.length === 0) return;
@@ -232,6 +259,9 @@ export default function UploadDropzone({ files, onFilesChange, maxSizeMB = 100 }
                       <span className={`hidden shrink-0 px-2 py-0.5 text-xs font-semibold uppercase tracking-wide sm:block ${
                         f.type === "zip" ? "bg-stone-900 text-white" : "bg-stone-100 text-stone-600"}`} style={{ borderRadius: 999 }}>
                         {f.type === "zip" ? "Zip" : "File"}
+                      </span>
+                      <span className={`shrink-0 rounded-lg px-2 py-1.5 text-xs font-semibold ${f.actorType === "ai" ? "bg-violet-50 text-violet-700" : f.actorType === "human" ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}>
+                        {f.actorType === "ai" ? "AI" : f.actorType === "human" ? "Human" : "Unknown"}
                       </span>
                       <button
                         type="button"

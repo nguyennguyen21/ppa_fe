@@ -233,7 +233,7 @@ function buildReportHtml(opts: ReportOptions): string {
   </div>
   <div class="doc">
     <div class="brand">
-      <strong>CODEX</strong>
+      <strong>PPA</strong>
       <span>Hệ thống chống đạo văn học thuật</span>
     </div>
     <h1>${esc(opts.title)}</h1>
@@ -242,7 +242,7 @@ function buildReportHtml(opts: ReportOptions): string {
     ${summary ? `<div class="stats">${summary}</div>` : ""}
     ${opts.tables.map(buildTable).join("")}
     <footer>
-      <span>${esc(opts.footerNote ?? "Báo cáo do CODEX tạo tự động.")}</span>
+      <span>${esc(opts.footerNote ?? "Báo cáo do PPA tạo tự động.")}</span>
       <span>Xuất lúc ${esc(now)}</span>
     </footer>
   </div>

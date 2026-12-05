@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   FaArrowLeft,
@@ -16,7 +16,6 @@ import {
   FaWandMagicSparkles,
   FaXmark,
 } from "react-icons/fa6";
-import CodeEditor from "../features/plagiarism/components/CodeEditor";
 import { InfoTip } from "../shared/Components/UI/feedback/Tooltip";
 import { useBackendData } from "../shared/hook/backend-data-context";
 import { api, type AiHighlightResponseDto } from "../lib/api";
@@ -31,6 +30,10 @@ import {
   type AnalysisResult,
   type Verdict,
 } from "../features/plagiarism/utils/aiClassify";
+
+// Tải CodeMirror theo nhu cầu để trang Detect hiện khung trước, editor sau.
+const CodeEditor = lazy(() => import("../features/plagiarism/components/CodeEditor"));
+
 const verdictStyle: Record<
   Verdict,
   { label: string; caption: string; icon: typeof FaRobot; text: string; bg: string; ring: string }
@@ -111,6 +114,13 @@ export default function DetectPage() {
   const [code, setCode] = useState("");
   const [editing, setEditing] = useState(true);
   const [selectedLine, setSelectedLine] = useState<number | null>(null);
+  const [lecturerNote, setLecturerNote] = useState(() => {
+    try {
+      return localStorage.getItem("ppa.detect.lecturerNote.v1") ?? "";
+    } catch {
+      return "";
+    }
+  });
   const [openGroups, setOpenGroups] = useState<Set<string>>(
     () => new Set(METRIC_GROUPS.slice(0, 2).map((group) => group.id)),
   );
@@ -128,12 +138,20 @@ export default function DetectPage() {
       setCode(text);
       setSelectedLine(null);
       setEditing(false);
-      setSearchParams({ mau: "custom" }, { replace: true });
     });
+    // Giữ nguyên kết quả đã lưu của snippet thay vì phân tích lại bằng ad-hoc.
+    void api
+      .highlightSnippet(beId, 0.5)
+      .then((highlight) => {
+        if (alive && highlight) setBeHighlight(highlight);
+      })
+      .catch(() => {
+        // Bỏ qua lỗi mạng — vẫn dùng phân tích cục bộ/ad-hoc.
+      });
     return () => {
       alive = false;
     };
-  }, [beId, getSnippetCode, mauParam, setSearchParams]);
+  }, [beId, getSnippetCode]);
 
   const localAnalysis = useMemo(() => analyzeCode(code), [code]);
   const analysis = useMemo<AnalysisResult>(() => {
@@ -144,10 +162,11 @@ export default function DetectPage() {
       typeof beHighlight.aiProbability === "number" && Number.isFinite(beHighlight.aiProbability);
     // Chi dung xac suat AI truc tiep tu backend. Khong suy ra tu confidence
     // (confidence khong dong nghia voi xac suat AI), tranh hien thi sai.
+    const prediction = (beHighlight.overallPrediction ?? "").toLowerCase();
     const verdict: Verdict = hasBackendProbability
-      ? beHighlight.overallPrediction === "ai"
+      ? prediction === "ai"
         ? "ai"
-        : beHighlight.overallPrediction === "human"
+        : prediction === "human"
           ? "human"
           : "unclear"
       : base.verdict;
@@ -176,6 +195,8 @@ export default function DetectPage() {
       setBeHighlight(null);
       return;
     }
+    // Bài mở từ kho đã có kết quả lưu trên backend: không gọi ad-hoc đè lên.
+    if (beId && !editing) return;
     const timer = window.setTimeout(() => {
       void api
         .highlightAdHoc(code, analysis.language, 0.5)
@@ -187,11 +208,32 @@ export default function DetectPage() {
         });
     }, 700);
     return () => window.clearTimeout(timer);
-  }, [code, analysis.language]);
+  }, [analysis.language, beId, code, editing]);
 
-  const style = verdictStyle[analysis.verdict];
-  const VerdictIcon = style.icon;
   const maxWeight = Math.max(0.1, ...analysis.signals.map((s) => Math.abs(s.weight)));
+
+  // Xác suất AI chỉ lấy trực tiếp từ backend; không suy ra từ confidence.
+  const modelProbability =
+    typeof beHighlight?.aiProbability === "number" && Number.isFinite(beHighlight.aiProbability)
+      ? beHighlight.aiProbability
+      : null;
+  const modelVersion = beHighlight?.modelVersion ?? null;
+  const modelSource = beHighlight ? "Mô hình backend" : "Heuristic cục bộ";
+
+  // Không có xác suất từ mô hình → hiển thị trạng thái "chưa đủ căn cứ",
+  // tránh việc heuristic cục bộ bị đọc như kết luận của mô hình.
+  const displayVerdict: Verdict = modelProbability == null ? "unclear" : analysis.verdict;
+  const style = verdictStyle[displayVerdict];
+  const VerdictIcon = style.icon;
+
+  const saveLecturerNote = (value: string) => {
+    setLecturerNote(value);
+    try {
+      localStorage.setItem("ppa.detect.lecturerNote.v1", value);
+    } catch {
+      // Bỏ qua nếu localStorage bị chặn.
+    }
+  };
 
   const lines = useMemo(() => {
     if (code.trim() === "") return [];
@@ -303,7 +345,7 @@ export default function DetectPage() {
       <div className="border-b border-stone-200/80 pb-6">
         <div className="flex items-center justify-between gap-3">
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-500">
-            CODEX / Phân loại
+            PPA / Phân loại
           </p>
         <div className="flex items-center gap-2">
           <Link
@@ -339,18 +381,26 @@ export default function DetectPage() {
 
           {editing ? (
             <div className="h-[460px] min-h-0 overflow-hidden">
-              <CodeEditor
-                value={code}
-                onChange={(next) => {
-                  setCode(next);
-                  setSelectedLine(null);
-                }}
-                language={analysis.language}
-                lineTones={lineTones}
-                onLineClick={selectLine}
-                autoFocus
-                ariaLabel="Mã nguồn cần phân loại"
-              />
+              <Suspense
+                fallback={
+                  <div className="flex h-full items-center justify-center bg-[#fbfbfa] text-xs text-stone-500">
+                    Đang tải trình soạn thảo…
+                  </div>
+                }
+              >
+                <CodeEditor
+                  value={code}
+                  onChange={(next) => {
+                    setCode(next);
+                    setSelectedLine(null);
+                  }}
+                  language={analysis.language}
+                  lineTones={lineTones}
+                  onLineClick={selectLine}
+                  autoFocus
+                  ariaLabel="Mã nguồn cần phân loại"
+                />
+              </Suspense>
             </div>
           ) : lines.length > 0 ? (
             <>
@@ -498,62 +548,94 @@ export default function DetectPage() {
             </span>
             <div className="min-w-0">
               <p className={`font-serif text-2xl font-semibold ${style.text}`}>{style.label}</p>
-              <p className="text-xs text-stone-600">{style.caption}</p>
-            </div>
-          </div>
-
-          <div className="mt-5 flex items-end justify-between gap-3">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">
-                Xác suất ước lượng
-              </p>
-              <p className="font-serif text-3xl font-semibold tracking-tight text-stone-900">
-                {bigProbability(analysis)}
-                <span className="text-lg">%</span>
-              </p>
-              <p className="mt-1 text-xs text-stone-600">
-                {analysis.verdict === "human" ? "khả năng do người viết" : analysis.verdict === "ai" ? "khả năng do AI tạo" : "chưa đủ căn cứ để phân loại"}
-              </p>
-            </div>
-            <div className="text-right">
-              <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">
-                Độ chắc chắn
-              </p>
-              <p className="text-sm font-semibold text-stone-800">
-                {Math.round(analysis.confidence * 100)}%
+              <p className="text-xs text-stone-600">
+                {modelProbability == null
+                  ? "Chưa đủ dữ liệu từ mô hình để kết luận"
+                  : style.caption}
               </p>
             </div>
           </div>
-          <p className="mt-3 text-xs leading-relaxed text-stone-500">
-            Con số này là ước lượng thống kê từ 34 chỉ số, không phải kết luận cuối cùng. Cần đọc kèm tín hiệu và bối cảnh bài làm.
-          </p>
 
-          <div className="mt-5">
-            <div className="relative flex h-2.5 overflow-hidden rounded-full bg-stone-100">
-              <div
-                className="bg-emerald-500/80"
-                style={{ width: `${analysis.humanProbability * 100}%` }}
-              />
-              <div
-                className="bg-amber-500/90"
-                style={{ width: `${analysis.aiProbability * 100}%` }}
-              />
-              <span
-                className="absolute top-1/2 h-4 w-0.5 -translate-y-1/2 bg-stone-900"
-                style={{ left: `calc(${analysis.aiProbability * 100}% - 1px)` }}
-              />
-            </div>
-            <div className="mt-2 flex justify-between text-xs font-semibold">
-              <span className="text-emerald-700">
-                Người viết {Math.round(analysis.humanProbability * 100)}%
+          <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[11px] text-stone-500">
+            <span className="rounded-full bg-stone-100 px-2 py-0.5 font-semibold text-stone-600">
+              {modelSource}
+            </span>
+            {modelVersion && (
+              <span className="rounded-full bg-stone-100 px-2 py-0.5 font-mono text-stone-600">
+                v{modelVersion}
               </span>
-              <span className="text-amber-700">AI {Math.round(analysis.aiProbability * 100)}%</span>
-            </div>
+            )}
           </div>
+
+          {modelProbability == null ? (
+            <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-3 text-xs leading-relaxed text-amber-800">
+              <p className="font-semibold">Chưa đủ dữ liệu để phân loại AI/Người</p>
+              <p className="mt-1">
+                Mô hình chưa trả về xác suất AI cho bài này. Các tín hiệu bên dưới là heuristic cục bộ,
+                chỉ nên dùng để tham khảo — không đủ căn cứ để kết luận.
+              </p>
+            </div>
+          ) : (
+            <>
+              <div className="mt-5 flex items-end justify-between gap-3">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">
+                    Xác suất ước lượng
+                  </p>
+                  <p className="font-serif text-3xl font-semibold tracking-tight text-stone-900">
+                    {bigProbability(analysis)}
+                    <span className="text-lg">%</span>
+                  </p>
+                  <p className="mt-1 text-xs text-stone-600">
+                    {analysis.verdict === "human" ? "khả năng do người viết" : analysis.verdict === "ai" ? "khả năng do AI tạo" : "chưa đủ căn cứ để phân loại"}
+                  </p>
+                </div>
+                <div className="text-right">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">
+                    Độ chắc chắn
+                  </p>
+                  <p className="text-sm font-semibold text-stone-800">
+                    {Math.round(analysis.confidence * 100)}%
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-5">
+                <div className="relative flex h-2.5 overflow-hidden rounded-full bg-stone-100">
+                  <div
+                    className="bg-emerald-500/80"
+                    style={{ width: `${analysis.humanProbability * 100}%` }}
+                  />
+                  <div
+                    className="bg-amber-500/90"
+                    style={{ width: `${analysis.aiProbability * 100}%` }}
+                  />
+                  <span
+                    className="absolute top-1/2 h-4 w-0.5 -translate-y-1/2 bg-stone-900"
+                    style={{ left: `calc(${analysis.aiProbability * 100}% - 1px)` }}
+                  />
+                </div>
+                <div className="mt-2 flex justify-between text-xs font-semibold">
+                  <span className="text-emerald-700">
+                    Người viết {Math.round(analysis.humanProbability * 100)}%
+                  </span>
+                  <span className="text-amber-700">AI {Math.round(analysis.aiProbability * 100)}%</span>
+                </div>
+              </div>
+            </>
+          )}
+          <p className="mt-3 text-xs leading-relaxed text-stone-500">
+            Con số này là ước lượng thống kê, không phải kết luận cuối cùng. Cần đọc kèm tín hiệu và bối cảnh bài làm.
+          </p>
 
           <div className="mt-5 border-t border-stone-100 pt-4">
             <p className="text-xs font-semibold uppercase tracking-[0.14em] text-stone-500">
               Tín hiệu nổi bật
+              {modelProbability == null && (
+                <span className="ml-1 font-normal normal-case tracking-normal text-stone-400">
+                  (heuristic cục bộ)
+                </span>
+              )}
             </p>
             {analysis.signals.length > 0 ? (
               <ul className="mt-3 space-y-3">
@@ -600,14 +682,37 @@ export default function DetectPage() {
 
           {analysis.notes.length > 0 && (
             <div className="mt-4 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-xs leading-relaxed text-stone-600 shadow-sm">
+              <p className="mb-1 font-semibold uppercase tracking-wide text-stone-500">
+                Ghi chú từ mô hình
+              </p>
               {analysis.notes.map((note) => (
                 <p key={note}>{note}</p>
               ))}
             </div>
           )}
 
+          <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5">
+            <label
+              htmlFor="lecturer-note"
+              className="block text-xs font-semibold uppercase tracking-wide text-amber-800"
+            >
+              Ghi chú giảng viên
+            </label>
+            <textarea
+              id="lecturer-note"
+              value={lecturerNote}
+              onChange={(event) => saveLecturerNote(event.target.value)}
+              rows={3}
+              placeholder="Nhận định của bạn, không phải kết quả của mô hình…"
+              className="mt-1.5 w-full resize-y rounded-lg border border-amber-200 bg-white px-2.5 py-2 text-xs leading-relaxed text-stone-800 focus:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-200"
+            />
+            <p className="mt-1 text-[11px] text-amber-700">
+              Lưu trên trình duyệt của bạn. Nội dung này tách biệt với đầu ra của mô hình.
+            </p>
+          </div>
+
           <p className="mt-auto pt-5 text-xs leading-relaxed text-stone-500">
-            Điểm số là ước lượng thống kê từ 34 chỉ số, không đủ để kết luận thay giảng viên.
+            Điểm số là ước lượng thống kê từ các chỉ số, không đủ để kết luận thay giảng viên.
             Nên đọc kèm tín hiệu và bối cảnh bài làm.
           </p>
         </aside>

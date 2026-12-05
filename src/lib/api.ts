@@ -53,6 +53,30 @@ export interface TokenCloneDetectionResponseDto {
   executedAt: string;
 }
 
+/** Một snippet trong ảnh chụp tiến trình xử lý của assignment. */
+export interface SnippetProgressItemDto {
+  codeId: number | null;
+  fileName: string | null;
+  studentName: string | null;
+  status: string | null;
+  algorithmName: string | null;
+  similarity: number | null;
+  severity: string | null;
+}
+
+/** Ảnh chụp tiến trình xử lý assignment (SSE /snippets/assignments/{id}/progress). */
+export interface SnippetProgressResponseDto {
+  assignmentId: string;
+  total: number;
+  processed: number;
+  failed: number;
+  pending: number;
+  done: boolean;
+  snippets: SnippetProgressItemDto[];
+  pairs: SimilarityPairDto[];
+  generatedAt: string;
+}
+
 // ---------------------------------------------------------------------------
 // Job queue / SSE (backend: POST /api/v1/jobs/analysis, GET .../{jobId}/events)
 // ---------------------------------------------------------------------------
@@ -100,13 +124,16 @@ export interface AiHighlightResponseDto {
   codeId: number | null;
   overallPrediction: string | null;
   overallConfidence: number | null;
-  /** XA�c su���t AI tr���c ti���p t��� model (0..1). FE PH���I dA1ng tr���c ti���p, khA'ng suy ra t��� confidence. */
+  /** Xác suất AI trực tiếp từ model (0..1). FE phải dùng trực tiếp, không suy ra từ confidence. */
   aiProbability?: number | null;
-  /** XA�c su���t ng����?i vi���t tr���c ti���p t��� model (0..1). */
-  humanProbability?: number | null;
-  /** PhiA�n b���n model �`ang dA1ng �`��� phA�n lo���i (�`��� phA�t hi���n k���t qu��� c��). */
+  /** Phiên bản model đang dùng để phân loại (để phát hiện kết quả cũ). */
   modelVersion?: string | null;
-  modelName?: string | null;
+  /** Nguon ket qua: stored | model | judge | unknown (backend tra ve). */
+  originSource?: string | null;
+  /** P(AI) nam trong khoang khong chac chan. */
+  uncertain?: boolean;
+  /** Dong suspicious duoc cham bang model hay chi bang heuristic. */
+  lineModelUsed?: boolean;
   heuristicScore: number | null;
   totalLines: number;
   suspiciousLineCount: number;
@@ -120,11 +147,11 @@ export interface AiHighlightResponseDto {
 async function readJson<T>(url: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(url, init);
   if (!response.ok) {
-    let detail = "";
+    let detail: string | undefined;
     try {
       detail = await response.text();
     } catch {
-      detail = "";
+      detail = undefined;
     }
     throw new Error(`HTTP ${response.status} ${url}${detail ? ` â€” ${detail}` : ""}`);
   }
@@ -134,6 +161,56 @@ async function readJson<T>(url: string, init: RequestInit = {}): Promise<T> {
 // ---------------------------------------------------------------------------
 // CÃ¡c hÃ m gá»i endpoint backend (giá»¯ nguyÃªn endpoint cÅ©, bá»• sung batch highlight)
 // ---------------------------------------------------------------------------
+
+/**
+ * Lấy ảnh chụp tiến trình của assignment qua SSE. Backend gửi ngay sự kiện
+ * `progress` đầu tiên rồi mới giữ kết nối, nên ta đóng kết nối sau sự kiện đó.
+ *
+ * Dùng để bổ sung metadata snippet (tên file, tên sinh viên, trạng thái) mà
+ * `GET /similarity/results/{assignmentId}` không trả về.
+ */
+export function fetchSnippetProgressOnce(
+  assignmentId: string,
+  timeoutMs = 6000,
+): Promise<SnippetProgressResponseDto | null> {
+  return new Promise((resolve) => {
+    if (typeof EventSource === "undefined") {
+      resolve(null);
+      return;
+    }
+    let settled = false;
+    let source: EventSource | null = null;
+    let timer: number | null = null;
+
+    const finish = (value: SnippetProgressResponseDto | null) => {
+      if (settled) return;
+      settled = true;
+      source?.close();
+      if (timer !== null) window.clearTimeout(timer);
+      resolve(value);
+    };
+
+    timer = window.setTimeout(() => finish(null), timeoutMs);
+    try {
+      source = new EventSource(
+        `/api/v1/snippets/assignments/${encodeURIComponent(assignmentId)}/progress`,
+      );
+    } catch {
+      finish(null);
+      return;
+    }
+
+    source.addEventListener("progress", ((event: MessageEvent) => {
+      try {
+        finish(JSON.parse(event.data) as SnippetProgressResponseDto);
+      } catch {
+        finish(null);
+      }
+    }) as EventListener);
+
+    source.onerror = () => finish(null);
+  });
+}
 
 export const api = {
   /** GET /api/v1/actors â€” danh sÃ¡ch actor tháº­t trong DB. */
@@ -262,7 +339,7 @@ export async function fetchSnippetText(codeId: number | string): Promise<string 
 
 async function loadSnippetText(codeId: number | string): Promise<string | null> {
   const response = await api.highlightSnippet(codeId, 0);
-  let total = Math.max(0, Math.floor(response.totalLines ?? 0));
+  const total = Math.max(0, Math.floor(response.totalLines ?? 0));
   if (response.suspiciousLines) {
     const hasText = response.suspiciousLines.some((line) => line.lineText && line.lineText.trim() !== "");
     if (!hasText) {

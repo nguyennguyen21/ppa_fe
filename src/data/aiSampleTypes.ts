@@ -13,4 +13,6 @@ export interface LibrarySample {
   className: string;
   uploadedAt: string;
   code: string;
+  /** Xác suất AI backend trả về cho snippet (0..1), nếu có. */
+  aiProbability?: number | null;
 }

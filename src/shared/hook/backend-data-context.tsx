@@ -25,12 +25,14 @@ import type { Submission } from "../../data/types";
 import type { PairRelation } from "../../data/types";
 import {
   api,
+  fetchSnippetProgressOnce,
   fetchSnippetText,
   waitForAnalysisJob,
   type ActorResponseDto,
   type AiHighlightResponseDto,
   type BatchUploadResultDto,
   type SimilarityCalculationResponseDto,
+  type SnippetProgressItemDto,
 } from "../../lib/api";
 
 // ---------------------------------------------------------------------------
@@ -51,6 +53,8 @@ export interface UploadItem {
   name: string;
   /** Nội dung thật của file (đã đọc sẵn bởi UploadDropzone). */
   text?: string;
+  /** Nhãn nguồn tự nhận diện từ tên file/đường dẫn; không nhận diện được thì Unknown. */
+  actorType?: UploadActorType;
 }
 
 export interface ScanOutcome {
@@ -58,7 +62,12 @@ export interface ScanOutcome {
   assignmentId: string;
   /** Kết quả upload từng file (codeId thật do backend trả về). */
   results: BatchUploadResultDto[];
+  /** Loi job phan tich (neu co) de UI hien thi va cho phep thu lai. */
+  jobErrors?: string[];
 }
+
+/** Nhãn nguồn do frontend suy ra từ tên file/đường dẫn. */
+export type UploadActorType = "human" | "ai" | "unknown";
 
 export interface ClusterSummary {
   id: string;
@@ -81,8 +90,8 @@ export interface AiFileResult {
   /** "ai" | "human" | "trung gian" (kể cả unknown). */
   prediction: string;
   confidence: number;
-  /** Xac suat AI truc tiep tu model (0..1) khi backend cung cap; fallback suy ra tu confidence. */
-  aiProbability: number;
+  /** Xac suat AI truc tiep tu model (0..1) khi backend cung cap; null neu backend khong cung cap. */
+  aiProbability: number | null;
   heuristicScore: number | null;
   suspiciousLineCount: number;
   totalLines: number;
@@ -122,6 +131,10 @@ interface BackendDataValue {
     options: {
       onProgress?: (done: number, total: number) => void;
       shouldContinue?: () => boolean;
+      /** Nhãn nguồn áp dụng cho toàn bộ lượt upload; mặc định Human để giữ luồng cũ. */
+      actorType?: UploadActorType;
+      /** Mã assignment do giảng viên nhập; bỏ trống để sinh tự động. */
+      assignmentId?: string;
     },
   ) => Promise<ScanOutcome>;
 }
@@ -134,7 +147,6 @@ const LS_ASSIGNMENT_KEY = "ppa.assignmentId.v1";
 const LS_CATALOG_KEY = "ppa.catalog.v1";
 const LS_CANDIDATES_KEY = "ppa.candidates.v1";
 const ASSIGNMENT_PREFIX = "ASSIGNMENT_";
-const ASSIGNMENT_FALLBACK = "ASSIGNMENT_001";
 
 function readStored<T>(key: string, fallback: T): T {
   try {
@@ -160,6 +172,22 @@ function readCatalog(): Catalog {
 
 function readRecentAssignments(): string[] {
   return readStored<string[]>(LS_CANDIDATES_KEY, []);
+}
+
+const LS_ASSIGNMENT_CODEIDS_KEY = "ppa.assignmentCodeIds.v1";
+
+function readAssignmentCodeIdsMap(): Record<string, number[]> {
+  return readStored<Record<string, number[]>>(LS_ASSIGNMENT_CODEIDS_KEY, {});
+}
+
+function readAssignmentCodeIds(assignmentId: string): number[] {
+  return readAssignmentCodeIdsMap()[assignmentId] ?? [];
+}
+
+function writeAssignmentCodeIds(assignmentId: string, codeIds: number[]) {
+  const map = readAssignmentCodeIdsMap();
+  map[assignmentId] = codeIds;
+  writeStored(LS_ASSIGNMENT_CODEIDS_KEY, map);
 }
 
 // ---------------------------------------------------------------------------
@@ -256,6 +284,8 @@ const toNumber = (value: unknown): number => {
 interface SnippetStatusEntry {
   similarity: number;
   severityRank: number;
+  /** Backend có trả severity cho cặp này không (phân biệt với severity "NONE"). */
+  hasSeverity: boolean;
   studentName: string;
 }
 
@@ -271,16 +301,47 @@ const SEVERITY_RANK: Record<string, number> = {
 // Xây dữ liệu cho UI từ snapshot thật của backend
 // ---------------------------------------------------------------------------
 
-function buildPagesData(
+export function buildPagesData(
   snapshot: SimilarityCalculationResponseDto,
   actors: ActorResponseDto[],
   catalog: Catalog,
+  codeIdsForAssignment: number[] = [],
+  progressItems: SnippetProgressItemDto[] = [],
 ) {
   // --- 1. Actor thật trong DB (liên kết codeId) -----------------------------
   const actorByCodeId = new Map<number, ActorResponseDto>();
   for (const actor of actors) {
     if (actor.codeId != null) actorByCodeId.set(actor.codeId, actor);
   }
+
+  /**
+   * Backend lưu tên file thật trong actor.description theo dạng
+   * "<tên sinh viên> - Author of <tên file>" (xem UploadCodeFileUseCase).
+   * Dùng làm nguồn dự phòng khi catalog localStorage không có (ví dụ mở
+   * assignment đã tồn tại trên máy khác).
+   */
+  const descriptionOf = (codeId: number) => actorByCodeId.get(codeId)?.description ?? "";
+  const actorFileName = (codeId: number) => {
+    const description = descriptionOf(codeId);
+    const marker = " - Author of ";
+    const index = description.lastIndexOf(marker);
+    return index >= 0 ? description.slice(index + marker.length).trim() : "";
+  };
+  const actorStudentName = (codeId: number) => {
+    const description = descriptionOf(codeId);
+    const marker = " - Author of ";
+    const index = description.lastIndexOf(marker);
+    return index > 0 ? description.slice(0, index).trim() : "";
+  };
+
+  // Metadata snippet thật từ SSE tiến trình (tên file, tên SV, trạng thái…).
+  const progressById = new Map<number, SnippetProgressItemDto>();
+  for (const item of progressItems) {
+    const id = Math.floor(toNumber(item?.codeId));
+    if (id > 0) progressById.set(id, item);
+  }
+  const progressFileName = (codeId: number) => progressById.get(codeId)?.fileName ?? "";
+  const progressStudentName = (codeId: number) => progressById.get(codeId)?.studentName ?? "";
 
   // --- 2. Gom cặp tương đồng thật ------------------------------------------
   const seenPair = new Set<string>();
@@ -299,11 +360,44 @@ function buildPagesData(
       id: `${aId}-${bId}`,
       aId: String(aId),
       bId: String(bId),
-      aName: catalog[String(aId)]?.fileName ?? actorByCodeId.get(aId)?.actorCode ?? `#${aId}`,
-      bName: catalog[String(bId)]?.fileName ?? actorByCodeId.get(bId)?.actorCode ?? `#${bId}`,
-      aStudent: dto.studentName1 ?? catalog[String(aId)]?.studentName ?? "",
-      bStudent: dto.studentName2 ?? catalog[String(bId)]?.studentName ?? "",
+      aName:
+        progressFileName(aId) ||
+        catalog[String(aId)]?.fileName ||
+        actorFileName(aId) ||
+        actorByCodeId.get(aId)?.actorCode ||
+        `#${aId}`,
+      bName:
+        progressFileName(bId) ||
+        catalog[String(bId)]?.fileName ||
+        actorFileName(bId) ||
+        actorByCodeId.get(bId)?.actorCode ||
+        `#${bId}`,
+      aStudent:
+        dto.studentName1 ||
+        progressStudentName(aId) ||
+        catalog[String(aId)]?.studentName ||
+        actorStudentName(aId),
+      bStudent:
+        dto.studentName2 ||
+        progressStudentName(bId) ||
+        catalog[String(bId)]?.studentName ||
+        actorStudentName(bId),
       similarity: similarityPct,
+      winnowing:
+        typeof dto.winnowingSimilarity === "number"
+          ? Math.round(dto.winnowingSimilarity * 100)
+          : undefined,
+      tfidf:
+        typeof dto.tfidfSimilarity === "number"
+          ? Math.round(dto.tfidfSimilarity * 100)
+          : undefined,
+      structural:
+        typeof dto.structuralSimilarity === "number"
+          ? Math.round(dto.structuralSimilarity * 100)
+          : undefined,
+      matchingSegments:
+        typeof dto.matchingSegmentsCount === "number" ? dto.matchingSegmentsCount : undefined,
+      severity: dto.severity ?? undefined,
     };
     collected.push({ pair, aId, bId, similarity: similarityPct, severity: dto.severity ?? "" });
   }
@@ -315,6 +409,7 @@ function buildPagesData(
   // --- 3. Gom Submission thật theo từng bài nộp ----------------------------
   const statusById = new Map<number, SnippetStatusEntry>();
   for (const item of collected) {
+    const hasSeverity = item.severity.trim() !== "";
     const firstRank = SEVERITY_RANK[item.severity.toUpperCase()] ?? 0;
     for (const [id, studentName] of [
       [item.aId, item.pair.aStudent],
@@ -324,6 +419,7 @@ function buildPagesData(
       const candidate: SnippetStatusEntry = {
         similarity: item.similarity,
         severityRank: firstRank,
+        hasSeverity,
         studentName: studentName ?? "",
       };
       if (!entry) {
@@ -332,35 +428,83 @@ function buildPagesData(
         statusById.set(id, {
           similarity: Math.max(entry.similarity, candidate.similarity),
           severityRank: Math.max(entry.severityRank, candidate.severityRank),
+          hasSeverity: entry.hasSeverity || candidate.hasSeverity,
           studentName: entry.studentName || candidate.studentName,
         });
       }
     }
   }
 
+  // Bổ sung mọi snippet backend báo qua SSE, kể cả bài chưa có cặp tương đồng.
+  for (const [codeId, item] of progressById) {
+    const severity = item.severity ?? "";
+    const candidate: SnippetStatusEntry = {
+      similarity: Math.round(toNumber(item.similarity) * 100),
+      severityRank: SEVERITY_RANK[severity.toUpperCase()] ?? 0,
+      hasSeverity: severity.trim() !== "",
+      studentName: item.studentName ?? "",
+    };
+    const entry = statusById.get(codeId);
+    if (!entry) {
+      statusById.set(codeId, candidate);
+    } else {
+      statusById.set(codeId, {
+        similarity: Math.max(entry.similarity, candidate.similarity),
+        severityRank: Math.max(entry.severityRank, candidate.severityRank),
+        hasSeverity: entry.hasSeverity || candidate.hasSeverity,
+        studentName: entry.studentName || candidate.studentName,
+      });
+    }
+  }
+
+  // Them cac bai nop don le (khong co cap tuong dong) de khong bi mat khoi danh sach.
+  for (const codeId of codeIdsForAssignment) {
+    if (!Number.isFinite(codeId) || codeId <= 0) continue;
+    if (statusById.has(codeId)) continue;
+    statusById.set(codeId, {
+      similarity: 0,
+      severityRank: 0,
+      hasSeverity: false,
+      studentName:
+        progressStudentName(codeId) ||
+        catalog[String(codeId)]?.studentName ||
+        actorStudentName(codeId),
+    });
+  }
+
   const submissions: Submission[] = [...statusById.entries()]
     .map(([codeId, entry]) => {
       const fileName =
-        catalog[String(codeId)]?.fileName ?? actorByCodeId.get(codeId)?.actorCode ?? `#${codeId}`;
+        progressFileName(codeId) ||
+        catalog[String(codeId)]?.fileName ||
+        actorFileName(codeId) ||
+        actorByCodeId.get(codeId)?.actorCode ||
+        `#${codeId}`;
       const severityName = // dùng rank giàu nhất để map về nhãn UI
-        entry.severityRank >= 3
-          ? "HIGH"
-          : entry.severityRank === 2
-            ? "MEDIUM"
-            : entry.severityRank === 1
-              ? "LOW"
-              : "NONE";
+        !entry.hasSeverity
+          ? undefined
+          : entry.severityRank >= 3
+            ? "HIGH"
+            : entry.severityRank === 2
+              ? "MEDIUM"
+              : entry.severityRank === 1
+                ? "LOW"
+                : "NONE";
       return {
         id: String(codeId),
         fileName,
         studentCode: actorByCodeId.get(codeId)?.actorCode ?? "",
-        studentName: entry.studentName || catalog[String(codeId)]?.studentName || "",
+        studentName:
+          entry.studentName || catalog[String(codeId)]?.studentName || actorStudentName(codeId),
         className: "",
         language: languageFromFileName(fileName),
         label: severityToLabel(severityName, entry.similarity),
         similarity: entry.similarity,
         size: catalog[String(codeId)]?.sizeKB ? `${catalog[String(codeId)]!.sizeKB} KB` : "",
-        uploadedAt: catalog[String(codeId)]?.uploadedAt ?? "",
+        uploadedAt:
+          catalog[String(codeId)]?.uploadedAt ??
+          actorByCodeId.get(codeId)?.createdAt?.slice(0, 10) ??
+          "",
         status: "done" as const,
       };
     })
@@ -435,8 +579,14 @@ export function BackendDataProvider({ children }: { children: ReactNode }) {
   const aiCacheRef = useRef<Map<number, AiFileResult | null>>(new Map());
 
   const applySnapshot = useCallback(
-    (snapshot: SimilarityCalculationResponseDto, actors: ActorResponseDto[], usedAssignment: string) => {
-      const data = buildPagesData(snapshot, actors, catalogRef.current);
+    (
+      snapshot: SimilarityCalculationResponseDto,
+      actors: ActorResponseDto[],
+      usedAssignment: string,
+      codeIds: number[] = [],
+      progressItems: SnippetProgressItemDto[] = [],
+    ) => {
+      const data = buildPagesData(snapshot, actors, catalogRef.current, codeIds, progressItems);
       setSubmissions(data.submissions);
       setPairRelations(data.pairRelations);
       setActivity(data.activity);
@@ -459,7 +609,7 @@ export function BackendDataProvider({ children }: { children: ReactNode }) {
       const stored = readStored<string | null>(LS_ASSIGNMENT_KEY, null);
       const recents = readRecentAssignments();
 
-      const candidates = [requested, queryAssignment, stored, ...recents, ASSIGNMENT_FALLBACK]
+      const candidates = [requested, queryAssignment, stored, ...recents]
         .filter((value): value is string => typeof value === "string" && value.trim() !== "");
       const unique = [...new Set(candidates)];
 
@@ -467,14 +617,26 @@ export function BackendDataProvider({ children }: { children: ReactNode }) {
       for (const candidate of unique) {
         try {
           const snapshot = await api.getSimilarityResults(candidate);
-          if (snapshot?.success && (snapshot.pairs?.length ?? 0) > 0) {
+          if (snapshot?.success) {
             let actors: ActorResponseDto[] = [];
-            try {
-              actors = await api.getActors();
-            } catch {
-              actors = [];
+            let progress: SnippetProgressItemDto[] = [];
+            const [actorsResult, progressResult] = await Promise.allSettled([
+              api.getActors(),
+              fetchSnippetProgressOnce(candidate),
+            ]);
+            if (actorsResult.status === "fulfilled") {
+              actors = actorsResult.value;
             }
-            applySnapshot(snapshot, actors, candidate);
+            if (progressResult.status === "fulfilled" && progressResult.value) {
+              progress = progressResult.value.snippets ?? [];
+            }
+            applySnapshot(
+              snapshot,
+              actors,
+              candidate,
+              readAssignmentCodeIds(candidate),
+              progress,
+            );
             return;
           }
         } catch (exception) {
@@ -566,16 +728,14 @@ export function BackendDataProvider({ children }: { children: ReactNode }) {
                 cached = {
                   codeId,
                   fileName: fileNames.get(codeId) ?? `#${codeId}`,
-                  prediction: highlight.overallPrediction ?? "unknown",
+                  // Backend trả nhãn dạng human / ai / trung gian / unknown.
+                  // Chuẩn hoá về chữ thường để so khớp ổn định ở mọi trang.
+                  prediction: (highlight.overallPrediction ?? "unknown").toLowerCase(),
                   confidence: highlight.overallConfidence ?? 0,
                   aiProbability:
-                    highlight.aiProbability != null
+                    typeof highlight.aiProbability === "number" && Number.isFinite(highlight.aiProbability)
                       ? highlight.aiProbability
-                      : (highlight.overallPrediction === "ai"
-                          ? (highlight.overallConfidence ?? 0)
-                          : highlight.overallPrediction === "human"
-                            ? 1 - (highlight.overallConfidence ?? 0)
-                            : (highlight.overallConfidence ?? 0)),
+                      : null,
                   heuristicScore: highlight.heuristicScore ?? null,
                   suspiciousLineCount: highlight.suspiciousLineCount ?? 0,
                   totalLines: highlight.totalLines ?? 0,
@@ -621,8 +781,9 @@ export function BackendDataProvider({ children }: { children: ReactNode }) {
 
   const uploadAndScan = useCallback<BackendDataValue["uploadAndScan"]>(
     async (items, language, options) => {
-      const { onProgress, shouldContinue } = options;
-      const assignmentIdNow = `${ASSIGNMENT_PREFIX}${Date.now()}`;
+      const { onProgress, shouldContinue, actorType = "unknown", assignmentId: requestedAssignmentId } = options;
+      const assignmentIdNow = requestedAssignmentId?.trim() || `${ASSIGNMENT_PREFIX}${Date.now()}`;
+      const jobErrors: string[] = [];
       const catalogUpdate: Catalog = {};
       const results: BatchUploadResultDto[] = [];
 
@@ -648,7 +809,7 @@ export function BackendDataProvider({ children }: { children: ReactNode }) {
             // để không vi phạm FK `fk_snippet_language`; nếu không map được thì
             // để backend tự phát hiện theo phần mở rộng/nội dung.
             language: languageCodeFromFileName(item.name) || language || undefined,
-            actorType: "STUDENT",
+            actorType: item.actorType ?? actorType,
           });
           const uploaded = response.results?.[0];
           const codeId = uploaded?.codeId != null ? uploaded.codeId : null;
@@ -692,8 +853,8 @@ export function BackendDataProvider({ children }: { children: ReactNode }) {
               type: "TOKEN_CLONE",
             });
             await waitForAnalysisJob(cloneJob.jobId);
-          } catch {
-            // Vẫn tiếp tục tính tương đồng dù phát hiện clone bị lỗi.
+          } catch (exception) {
+            jobErrors.push(`TOKEN_CLONE: ${exception instanceof Error ? exception.message : String(exception)}`);
           }
         }
 
@@ -710,14 +871,19 @@ export function BackendDataProvider({ children }: { children: ReactNode }) {
             if (completed.result && typeof completed.result === "object") {
               similarityResult = completed.result as SimilarityCalculationResponseDto;
             }
-          } catch {
-            // Bỏ qua — người dùng có thể Để loadFor thử lại khi trang tải lại.
+          } catch (exception) {
+            jobErrors.push(`SIMILARITY: ${exception instanceof Error ? exception.message : String(exception)}`);
           }
         }
 
         const mergedCatalog = { ...readCatalog(), ...catalogUpdate };
         catalogRef.current = mergedCatalog;
         writeStored(LS_CATALOG_KEY, mergedCatalog);
+
+        const uploadedCodeIds = results
+          .map((r) => (r.codeId != null ? Number(r.codeId) : NaN))
+          .filter((n) => Number.isFinite(n) && n > 0);
+        writeAssignmentCodeIds(assignmentIdNow, uploadedCodeIds);
 
         try {
           let snapshot: SimilarityCalculationResponseDto;
@@ -727,18 +893,28 @@ export function BackendDataProvider({ children }: { children: ReactNode }) {
             snapshot = await api.getSimilarityResults(assignmentIdNow);
           }
           let actors: ActorResponseDto[] = [];
-          try {
-            actors = await api.getActors();
-          } catch {
-            actors = [];
+          let progress: SnippetProgressItemDto[] = [];
+          const [actorsResult, progressResult] = await Promise.allSettled([
+            api.getActors(),
+            fetchSnippetProgressOnce(assignmentIdNow),
+          ]);
+          if (actorsResult.status === "fulfilled") {
+            actors = actorsResult.value;
           }
-          applySnapshot(snapshot, actors, assignmentIdNow);
-        } catch {
+          if (progressResult.status === "fulfilled" && progressResult.value) {
+            progress = progressResult.value.snippets ?? [];
+          }
+          applySnapshot(snapshot, actors, assignmentIdNow, uploadedCodeIds, progress);
+          if (jobErrors.length > 0) {
+            setError(jobErrors.join("; "));
+          }
+        } catch (exception) {
+          setError(exception instanceof Error ? exception.message : String(exception));
           // Không lấy được snapshot ngay sau quét — vẫn giữ kết quả upload đã lưu.
         }
       }
 
-      return { canceled: shouldAbort, assignmentId: assignmentIdNow, results };
+      return { canceled: shouldAbort, assignmentId: assignmentIdNow, results, jobErrors };
     },
     [applySnapshot],
   );

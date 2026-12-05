@@ -79,6 +79,10 @@ const GUIDES: Record<string, GuideContent> = {
     title: "Xuất báo cáo",
     body: "Excel tải file .xlsx nhiều sheet; PDF mở bản in để bạn chọn Lưu thành PDF. Nếu popup bị chặn, hãy cho phép popup của trang.",
   },
+  "results-export": {
+    title: "Xuất kết quả",
+    body: "Excel gồm 2 sheet: bài nộp đang lọc và các cặp tương đồng kèm điểm Winnowing, TF-IDF, AST-CC. PDF mở bản in để lưu thành PDF.",
+  },
   "settings-theme": {
     title: "Cài đặt & hướng dẫn",
     body: "Mở bảng cài đặt để chọn giao diện sáng/tối/theo hệ thống, bật tắt hướng dẫn khi bấm nút và xem lại các hướng dẫn đã xem.",

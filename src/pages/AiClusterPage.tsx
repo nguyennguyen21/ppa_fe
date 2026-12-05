@@ -44,15 +44,19 @@ const kindChipClass: Record<SampleKind, string> = {
   mixed: "bg-stone-100 text-stone-700 ring-stone-200",
 };
 
-const verdictLabel = (analysis: ReturnType<typeof analyzeCode>) => {
-  if (analysis.verdict === "ai") return `${Math.round(analysis.aiProbability * 100)}% AI`;
-  if (analysis.verdict === "human") return `${Math.round(analysis.humanProbability * 100)}% người viết`;
-  return `${Math.round(analysis.aiProbability * 100)}% AI · chưa rõ`;
+const verdictLabel = (sample: LibrarySample) => {
+  const probability = sample.aiProbability;
+  if (typeof probability !== "number" || !Number.isFinite(probability)) {
+    return "Chưa đủ dữ liệu";
+  }
+  if (sample.kind === "ai") return `${Math.round(probability * 100)}% AI`;
+  if (sample.kind === "human") return `${Math.round((1 - probability) * 100)}% người viết`;
+  return `${Math.round(probability * 100)}% AI · chưa rõ`;
 };
 
-const verdictClass = (analysis: ReturnType<typeof analyzeCode>) => {
-  if (analysis.verdict === "ai") return "text-amber-700";
-  if (analysis.verdict === "human") return "text-emerald-700";
+const verdictClass = (kind: SampleKind) => {
+  if (kind === "ai") return "text-amber-700";
+  if (kind === "human") return "text-emerald-700";
   return "text-stone-600";
 };
 
@@ -78,6 +82,7 @@ export default function AiClusterPage() {
         className: "",
         uploadedAt: "",
         code: "",
+        aiProbability: result.aiProbability,
       })),
     [aiResults],
   );
@@ -142,7 +147,7 @@ export default function AiClusterPage() {
         <div className="border-b border-stone-200/80 pb-6">
           <div className="flex items-center justify-between gap-3">
             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-500">
-              CODEX / Mô hình cụm
+              PPA / Mô hình cụm
             </p>
           </div>
           <h1 className="mt-2 flex items-center gap-3 font-serif text-3xl font-semibold tracking-tight text-stone-900 md:text-4xl">
@@ -209,7 +214,7 @@ export default function AiClusterPage() {
       <div className="border-b border-stone-200/80 pb-6">
         <div className="flex items-center justify-between gap-3">
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-500">
-            CODEX / Mô hình cụm
+            PPA / Mô hình cụm
           </p>
         </div>
         <h1 className="mt-2 flex items-center gap-3 font-serif text-3xl font-semibold tracking-tight text-stone-900 md:text-4xl">
@@ -531,7 +536,7 @@ export default function AiClusterPage() {
                     )}
                     <title>
                       {point.sample.fileName} · {point.sample.title} ·{" "}
-                      {verdictLabel(point.analysis)}
+                      {verdictLabel(point.sample)}
                     </title>
                   </g>
                 );
@@ -581,8 +586,13 @@ export default function AiClusterPage() {
                       </span>
                     </button>
                     <p className="mt-1 text-xs text-stone-600">
-                      AI TB {Math.round(group.meanAi * 100)}% · chú thích TB{" "}
-                      {Math.round(group.meanCommentRatio * 100)}%
+                      AI TB{" "}
+                      {group.members.length === 0
+                        ? "—"
+                        : group.meanAi == null
+                          ? "Chưa đủ dữ liệu"
+                          : `${Math.round(group.meanAi * 100)}%`}{" "}
+                      · chú thích TB {Math.round(group.meanCommentRatio * 100)}%
                     </p>
                     <div className="mt-2 flex flex-wrap gap-1.5">
                       {group.members.map((member) => (
@@ -630,8 +640,8 @@ export default function AiClusterPage() {
                   >
                     {kindLabels[selectedPoint.sample.kind as SampleKind]}
                   </span>
-                  <span className={`text-xs font-semibold ${verdictClass(selectedAnalysis)}`}>
-                    {verdictLabel(selectedAnalysis)}
+                  <span className={`text-xs font-semibold ${verdictClass(selectedPoint.sample.kind)}`}>
+                    {verdictLabel(selectedPoint.sample)}
                   </span>
                 </div>
                 <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
@@ -753,7 +763,7 @@ export default function AiClusterPage() {
                   </text>
                   <title>
                     {point.sample.fileName} · {point.sample.title} ·{" "}
-                    {verdictLabel(point.analysis)}
+                    {verdictLabel(point.sample)}
                   </title>
                 </g>
               );

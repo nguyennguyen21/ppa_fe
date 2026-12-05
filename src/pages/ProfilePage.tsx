@@ -138,7 +138,7 @@ export default function ProfilePage() {
     <div className="space-y-8">
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-stone-200/80 pb-6">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-500">CODEX / Hồ sơ</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-500">PPA / Hồ sơ</p>
           <h1 className="mt-2 flex items-center gap-2 font-serif text-3xl font-semibold tracking-tight text-stone-900 md:text-4xl dark:text-stone-100">
             <FaCircleUser className="text-stone-500" /> Hồ sơ giảng viên
           </h1>
@@ -329,7 +329,7 @@ export default function ProfilePage() {
                     </span>
                   </span>
                   <Link
-                    to={`/compare?file=${encodeURIComponent(s.fileName)}`}
+                    to={`/compare?a=${encodeURIComponent(s.id)}`}
                     className="shrink-0 text-xs font-semibold text-stone-700 transition hover:text-stone-900 dark:text-stone-300 dark:hover:text-white"
                   >
                     Xem <FaArrowRight className="inline text-[10px]" />

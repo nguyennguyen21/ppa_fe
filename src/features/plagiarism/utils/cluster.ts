@@ -43,7 +43,8 @@ export interface ClusterGroup {
   members: ClusterSample[];
   centroid: { x: number; y: number };
   dominantKind: SampleKind;
-  meanAi: number;
+  /** AI trung bình của cụm; null khi backend không trả xác suất cho bài nào. */
+  meanAi: number | null;
   meanCommentRatio: number;
 }
 
@@ -82,6 +83,13 @@ const KIND_COLOR: Record<SampleKind, string> = {
 
 function safe(value: number) {
   return Number.isFinite(value) ? value : 0;
+}
+
+/** Xác suất AI backend trả về (0..1); null khi backend không cung cấp. */
+function aiProbabilityOf(sample: LibrarySample): number | null {
+  return typeof sample.aiProbability === "number" && Number.isFinite(sample.aiProbability)
+    ? sample.aiProbability
+    : null;
 }
 
 function vectorFor(sample: LibrarySample) {
@@ -408,10 +416,15 @@ export function buildClusterModel(k: number, samples: LibrarySample[]): ClusterM
   // Sắp xếp cụm theo mức AI trung bình giảm dần để màu và nhãn nhất quán.
   const clusterMeanAi = Array.from({ length: normalizedK }, (_, cluster) => {
     const members = points.filter((point) => point.cluster === cluster);
-    return members.reduce((sum, point) => sum + point.analysis.aiProbability, 0) / Math.max(1, members.length);
+    const probabilities = members
+      .map((point) => aiProbabilityOf(point.sample))
+      .filter((value): value is number => value != null);
+    return probabilities.length > 0
+      ? probabilities.reduce((sum, value) => sum + value, 0) / probabilities.length
+      : null;
   });
   const order = clusterMeanAi
-    .map((value, index) => ({ value, index }))
+    .map((value, index) => ({ value: value ?? -1, index }))
     .sort((a, b) => b.value - a.value)
     .map((item) => item.index);
   const remap = new Map(order.map((oldIndex, newIndex) => [oldIndex, newIndex]));
@@ -434,6 +447,9 @@ export function buildClusterModel(k: number, samples: LibrarySample[]): ClusterM
     const dominantKind = (Object.entries(dominant.counts).sort((a, b) => b[1] - a[1])[0]?.[0] ??
       "mixed") as SampleKind;
     const palette = CLUSTER_PALETTE[cluster] ?? CLUSTER_PALETTE[CLUSTER_PALETTE.length - 1];
+    const probabilities = members
+      .map((point) => aiProbabilityOf(point.sample))
+      .filter((value): value is number => value != null);
     return {
       id: cluster,
       color: palette.color,
@@ -442,7 +458,10 @@ export function buildClusterModel(k: number, samples: LibrarySample[]): ClusterM
       members,
       centroid,
       dominantKind,
-      meanAi: members.reduce((sum, point) => sum + point.analysis.aiProbability, 0) / Math.max(1, members.length),
+      meanAi:
+        probabilities.length > 0
+          ? probabilities.reduce((sum, value) => sum + value, 0) / probabilities.length
+          : null,
       meanCommentRatio:
         members.reduce((sum, point) => sum + point.analysis.metrics.commentRatio, 0) / Math.max(1, members.length),
     };
