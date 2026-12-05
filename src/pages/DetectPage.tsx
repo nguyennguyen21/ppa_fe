@@ -133,12 +133,16 @@ export default function DetectPage() {
   useEffect(() => {
     if (!beId) return;
     let alive = true;
-    void getSnippetCode(beId).then((text) => {
-      if (!alive || text == null) return;
-      setCode(text);
-      setSelectedLine(null);
-      setEditing(false);
-    });
+    void getSnippetCode(beId)
+      .then((text) => {
+        if (!alive || text == null) return;
+        setCode(text);
+        setSelectedLine(null);
+        setEditing(false);
+      })
+      .catch(() => {
+        // Backend không trả được nội dung — giữ nguyên editor để người dùng dán tay.
+      });
     // Giữ nguyên kết quả đã lưu của snippet thay vì phân tích lại bằng ad-hoc.
     void api
       .highlightSnippet(beId, 0.5)
