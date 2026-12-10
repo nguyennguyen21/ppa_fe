@@ -140,6 +140,34 @@ export interface AiHighlightResponseDto {
   suspiciousLines: AiHighlightLineDto[];
 }
 
+export interface InternetSearchMatchDto {
+  matchId: number | null;
+  provider: string | null;
+  repositoryName: string | null;
+  filePath: string | null;
+  sourceUrl: string | null;
+  language: string | null;
+  similarityScore: number | null;
+  matchingAlgorithm: string | null;
+  localStartLine: number | null;
+  localEndLine: number | null;
+  sourceStartLine: number | null;
+  sourceEndLine: number | null;
+  matchedExcerpt: string | null;
+}
+
+export interface InternetSearchResponseDto {
+  jobId: number | null;
+  snippetId: number | null;
+  status: string | null;
+  providers: string[] | null;
+  totalQueries: number | null;
+  totalResults: number | null;
+  errorMessage: string | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  matches: InternetSearchMatchDto[] | null;
+}
 // ---------------------------------------------------------------------------
 // Khung HTTP chung
 // ---------------------------------------------------------------------------
@@ -301,6 +329,22 @@ export const api = {
   /** GET /api/v1/jobs/analysis?limit= â€” danh sÃ¡ch job má»›i nháº¥t. */
   listAnalysisJobs: (limit = 20) =>
     readJson<AnalysisJobResponseDto[]>(`/api/v1/jobs/analysis?limit=${limit}`),
+
+  /** POST /api/v1/internet-search/snippets/{snippetId} - tao job tim kiem code tren Internet. */
+  searchInternetCode: (snippetId: number | string) =>
+    readJson<InternetSearchResponseDto>(`/api/v1/internet-search/snippets/${encodeURIComponent(String(snippetId))}`, {
+      method: "POST",
+    }),
+
+  /** GET /api/v1/internet-search/jobs/{jobId} - lay ket qua job internet search. */
+  getInternetSearchJob: (jobId: number | string) =>
+    readJson<InternetSearchResponseDto>(`/api/v1/internet-search/jobs/${encodeURIComponent(String(jobId))}`),
+
+  /** GET /api/v1/internet-search/snippets/{snippetId}/jobs - lich su job internet search cua snippet. */
+  getInternetSearchJobsBySnippet: (snippetId: number | string) =>
+    readJson<InternetSearchResponseDto[]>(
+      `/api/v1/internet-search/snippets/${encodeURIComponent(String(snippetId))}/jobs`,
+    ),
 };
 
 /** Láº¥y láº¡i ná»™i dung code tháº­t cá»§a má»™t snippet tá»« backend. */
@@ -497,3 +541,5 @@ export function waitForAnalysisJob(
     };
   });
 }
+
+
