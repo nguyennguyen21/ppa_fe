@@ -844,6 +844,46 @@ export function BackendDataProvider({ children }: { children: ReactNode }) {
       }
 
       if (!shouldAbort && results.length > 0) {
+        // Backend xử lý snippet bất đồng bộ (pending -> processed). Phải đợi
+        // pending == 0 trước khi chạy TOKEN_CLONE/SIMILARITY, nếu không hai job
+        // sẽ chạy trên dữ liệu chưa có fingerprint/metrics và cho kết quả sai.
+        const waitForSnippetProcessing = async (): Promise<boolean> => {
+          const deadline = Date.now() + 180_000;
+          let unknownStreak = 0;
+          while (Date.now() < deadline) {
+            if (shouldContinue?.() === false) return false;
+            try {
+              const progress = await fetchSnippetProgressOnce(assignmentIdNow);
+              if (progress) {
+                unknownStreak = 0;
+                if (progress.pending === 0) {
+                  return true;
+                }
+              } else {
+                unknownStreak += 1;
+                // SSE không trả được snapshot (trình duyệt chặn/mất mạng):
+                // dừng chờ để không treo UI, các bước sau vẫn chạy như trước.
+                if (unknownStreak >= 5) {
+                  return false;
+                }
+              }
+            } catch {
+              // Lỗi tạm thời: tiếp tục chờ tới deadline.
+            }
+            await new Promise((resolve) => setTimeout(resolve, 1000));
+          }
+          return false;
+        };
+
+        if (shouldContinue?.() !== false) {
+          const processed = await waitForSnippetProcessing();
+          if (!processed && shouldContinue?.() !== false) {
+            jobErrors.push(
+              "PIPELINE: hết thời gian chờ xử lý snippet; kết quả tương đồng có thể chưa đầy đủ.",
+            );
+          }
+        }
+
         // Phát hiện clone qua hàng đợi + SSE (không giữ HTTP connection trong
         // lúc backend xử lý). Lỗi được bỏ qua để vẫn tiếp tục tính tương đồng.
         if (shouldContinue?.() !== false) {
