@@ -1042,11 +1042,28 @@ export default function ComparePage() {
             <button
               type="button"
               onClick={() => void runInternetSearch()}
-              disabled={webSearchLoading || !a || !b}
+              disabled={Boolean(webSearchLoading) || !a || !b}
               className="inline-flex items-center gap-2 rounded-xl bg-stone-900 px-3 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-stone-800 disabled:opacity-50"
             >
               <FaMagnifyingGlass /> {webSearchLoading ? "Đang tìm..." : "Tìm trên Internet"}
             </button>
+            <button
+              type="button"
+              onClick={() => void loadLatestInternetSearch()}
+              disabled={webSearchLoading === "search" || !a || !b}
+              className="rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs font-semibold text-stone-700 shadow-sm transition hover:bg-stone-50 disabled:opacity-50"
+            >
+              Lần tìm gần nhất
+            </button>
+            {webSearchLoading === "search" && (
+              <button
+                type="button"
+                onClick={cancelInternetSearch}
+                className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800 shadow-sm transition hover:bg-amber-100"
+              >
+                Huỷ
+              </button>
+            )}
           </div>
         </div>
 
@@ -1085,7 +1102,12 @@ export default function ComparePage() {
                   </thead>
                   <tbody>
                     {(webSearch.matches ?? []).map((m, i) => (
-                      <tr key={m.matchId ?? i} className="border-t border-stone-100 align-top">
+                      <tr
+                        key={m.matchId ?? i}
+                        className="cursor-pointer border-t border-stone-100 align-top hover:bg-stone-50"
+                        title="Bấm để khoanh vùng dòng khớp trong bài đang chọn"
+                        onClick={() => focusInternetMatch(m)}
+                      >
                         <td className="px-3 py-2 font-medium text-stone-800">{m.provider ?? "—"}</td>
                         <td className="px-3 py-2 text-stone-700">
                           <div className="max-w-[260px] truncate font-semibold text-stone-800" title={m.repositoryName ?? ""}>{m.repositoryName || "—"}</div>
@@ -1098,7 +1120,15 @@ export default function ComparePage() {
                         </td>
                         <td className="px-3 py-2">
                           {m.sourceUrl ? (
-                            <a href={m.sourceUrl} target="_blank" rel="noreferrer" className="font-semibold text-stone-700 underline underline-offset-2 hover:text-stone-900">Mở</a>
+                            <a
+                              href={m.sourceUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              onClick={(e) => e.stopPropagation()}
+                              className="font-semibold text-stone-700 underline underline-offset-2 hover:text-stone-900"
+                            >
+                              Mở
+                            </a>
                           ) : "—"}
                         </td>
                       </tr>
