@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { useSearchParams } from "react-router-dom";
-import { FaArrowLeft, FaArrowsLeftRight, FaCheck, FaCodeCompare, FaCopy, FaLink, FaPrint } from "react-icons/fa6";
+import { FaArrowLeft, FaArrowsLeftRight, FaCheck, FaCodeCompare, FaCopy, FaLink, FaMagnifyingGlass, FaPrint } from "react-icons/fa6";
+import {
+  api,
+  type InternetSearchMatchDto,
+  type InternetSearchResponseDto,
+} from "../lib/api";
 import type { Submission } from "../data/types";
 import RouteSkeleton from "../shared/Components/UI/feedback/RouteSkeleton";
 import { useBackendData } from "../shared/hook/backend-data-context";
@@ -160,6 +165,32 @@ const similarity = (lines: ScoredLine[]) => {
 const matchedCount = (lines: ScoredLine[]) =>
   lines.filter((l) => !l.blank && l.score >= SIM_THRESHOLD).length;
 
+/** Trạng thái kết thúc của job tìm code trên Internet (PENDING → RUNNING → COMPLETED | FAILED). */
+const isTerminalSearchStatus = (status: string | null | undefined) =>
+  status === "COMPLETED" || status === "FAILED";
+
+const SEARCH_POLL_INTERVAL_MS = 1500;
+const SEARCH_TIMEOUT_MS = 180_000;
+
+/** Chờ có thể huỷ giữa chừng — dùng chung cho polling job tìm code trên Internet. */
+function waitFor(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new DOMException("Aborted", "AbortError"));
+      return;
+    }
+    const onAbort = () => {
+      window.clearTimeout(timer);
+      reject(new DOMException("Aborted", "AbortError"));
+    };
+    const timer = window.setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 function shadeSide(score: number, side: "A" | "B", blank: boolean) {
   if (blank || score < SIM_THRESHOLD) return "transparent";
   if (side === "A") return score >= STRONG_MATCH ? "var(--cmp-a-strong)" : "var(--cmp-a-weak)";
@@ -182,6 +213,7 @@ function CodeEditor({
   colorBlind,
   scrollRef,
   onScroll,
+  focusRange,
 }: {
   code: string;
   onChange: (v: string) => void;
@@ -190,6 +222,8 @@ function CodeEditor({
   colorBlind: boolean;
   scrollRef?: RefObject<HTMLDivElement | null>;
   onScroll?: () => void;
+  /** Vùng dòng (1-based) cần khoanh khi người dùng mở một kết quả tìm trên Internet. */
+  focusRange?: { start: number; end: number } | null;
 }) {
   const contentH = scoredLines.length * LINE_H + PAD_Y * 2;
   const longest = scoredLines.reduce((m, l) => Math.max(m, l.text.length), 0);
@@ -276,6 +310,11 @@ function CodeEditor({
                   const bg = shadeSide(l.score, side, l.blank);
                   const matched = !l.blank && l.score >= SIM_THRESHOLD;
                   const strong = l.score >= STRONG_MATCH;
+                  const lineNo = firstLine + index + 1;
+                  const focused =
+                    Boolean(focusRange) &&
+                    lineNo >= (focusRange?.start ?? 0) &&
+                    lineNo <= (focusRange?.end ?? 0);
                   return (
                     <div
                       key={firstLine + index}
@@ -288,6 +327,7 @@ function CodeEditor({
                         borderBottom: matched && colorBlind ? (strong ? "2px solid currentColor" : "2px dotted currentColor") : "2px solid transparent",
                         color: side === "A" ? "var(--cmp-a-text)" : "var(--cmp-b-text)",
                         boxSizing: "border-box",
+                        boxShadow: focused ? "inset 0 0 0 2px #b45309" : undefined,
                       }}
                     />
                   );
@@ -374,6 +414,16 @@ export default function ComparePage() {
   const [codeA, setCodeA] = useState("");
   const [codeB, setCodeB] = useState("");
   const [copied, setCopied] = useState<"A" | "B" | null>(null);
+  const [webSearch, setWebSearch] = useState<InternetSearchResponseDto | null>(null);
+  const [webSearchLoading, setWebSearchLoading] = useState<"search" | "history" | null>(null);
+  const [webSearchError, setWebSearchError] = useState<string | null>(null);
+  const [webSearchTarget, setWebSearchTarget] = useState<"A" | "B">("A");
+  const [webSearchFocus, setWebSearchFocus] = useState<{
+    side: "A" | "B";
+    start: number;
+    end: number;
+  } | null>(null);
+  const webSearchAbortRef = useRef<AbortController | null>(null);
   const [matchIndex, setMatchIndex] = useState(-1);
   const scrollARef = useRef<HTMLDivElement>(null);
   const scrollBRef = useRef<HTMLDivElement>(null);
@@ -496,6 +546,131 @@ export default function ComparePage() {
     setB(t);
     setCodeA(codeB);
     setCodeB(codeA);
+  };
+
+  const cancelWebSearch = useCallback(() => {
+    webSearchAbortRef.current?.abort();
+    webSearchAbortRef.current = null;
+    setWebSearchLoading(null);
+  }, []);
+
+  // Đổi bài hoặc đổi phía tìm kiếm → kết quả cũ không còn đúng, xoá để tránh hiểu nhầm.
+  useEffect(() => {
+    cancelWebSearch();
+    setWebSearch(null);
+    setWebSearchError(null);
+    setWebSearchFocus(null);
+  }, [a?.id, b?.id, webSearchTarget, cancelWebSearch]);
+
+  const resolveSearchSnippetId = (): number | null => {
+    const target = webSearchTarget === "A" ? a : b;
+    if (!target) {
+      setWebSearchError("Chưa chọn bài để tìm trên Internet.");
+      setWebSearch(null);
+      return null;
+    }
+    const snippetId = Number(target.id);
+    if (!Number.isFinite(snippetId) || snippetId <= 0) {
+      setWebSearchError("Bài này chưa có mã snippet hợp lệ để tìm trên Internet.");
+      setWebSearch(null);
+      return null;
+    }
+    return snippetId;
+  };
+
+  // Mỗi lần chạy/tải lịch sử đều huỷ request trước để kết quả cũ không ghi đè kết quả mới.
+  const beginWebSearch = () => {
+    cancelWebSearch();
+    const controller = new AbortController();
+    webSearchAbortRef.current = controller;
+    setWebSearchError(null);
+    setWebSearchFocus(null);
+    return controller;
+  };
+
+  const finishWebSearch = (controller: AbortController) => {
+    if (webSearchAbortRef.current === controller) {
+      webSearchAbortRef.current = null;
+      setWebSearchLoading(null);
+    }
+  };
+
+  const cancelInternetSearch = () => {
+    cancelWebSearch();
+    setWebSearchError("Đã huỷ tìm kiếm.");
+  };
+
+  const runInternetSearch = async () => {
+    const snippetId = resolveSearchSnippetId();
+    if (snippetId == null) return;
+
+    const controller = beginWebSearch();
+    setWebSearch(null);
+    setWebSearchLoading("search");
+    try {
+      let result = await api.searchInternetCode(snippetId, controller.signal);
+      // POST của backend chạy đồng bộ, nhưng vẫn polling nếu job chưa kết thúc.
+      const deadline = Date.now() + SEARCH_TIMEOUT_MS;
+      let pending = !isTerminalSearchStatus(result.status) && result.jobId != null;
+      while (pending && Date.now() < deadline) {
+        await waitFor(SEARCH_POLL_INTERVAL_MS, controller.signal);
+        result = await api.getInternetSearchJob(result.jobId as number, controller.signal);
+        pending = !isTerminalSearchStatus(result.status) && result.jobId != null;
+      }
+      setWebSearch(result);
+      if (result.status === "FAILED" && result.errorMessage) {
+        setWebSearchError(result.errorMessage);
+      } else if (pending) {
+        setWebSearchError("Tìm kiếm chưa hoàn tất sau 3 phút. Kết quả hiển thị có thể chưa đầy đủ.");
+      }
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      setWebSearch(null);
+      setWebSearchError(err instanceof Error ? err.message : "Không thể tìm kiếm trên Internet.");
+    } finally {
+      finishWebSearch(controller);
+    }
+  };
+
+  const loadLatestInternetSearch = async () => {
+    const snippetId = resolveSearchSnippetId();
+    if (snippetId == null) return;
+
+    const controller = beginWebSearch();
+    setWebSearch(null);
+    setWebSearchLoading("history");
+    try {
+      const jobs = await api.getInternetSearchJobsBySnippet(snippetId, controller.signal);
+      const latest = [...jobs].sort((x, y) => (y.jobId ?? 0) - (x.jobId ?? 0))[0];
+      if (!latest) {
+        setWebSearchError("Bài này chưa có lần tìm nào trên Internet.");
+        return;
+      }
+      setWebSearch(latest);
+      if (latest.status === "FAILED") {
+        setWebSearchError(latest.errorMessage ?? "Lần tìm gần nhất bị lỗi.");
+      }
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      setWebSearch(null);
+      setWebSearchError(err instanceof Error ? err.message : "Không tải được lần tìm gần nhất.");
+    } finally {
+      finishWebSearch(controller);
+    }
+  };
+
+  const focusInternetMatch = (match: InternetSearchMatchDto) => {
+    const start = match.localStartLine;
+    if (start == null || start < 1) return;
+    setWebSearchFocus({ side: webSearchTarget, start, end: match.localEndLine ?? start });
+    setMobileTab(webSearchTarget);
+    const ref = webSearchTarget === "A" ? scrollARef : scrollBRef;
+    if (!ref.current) return;
+    syncingScroll.current = true;
+    ref.current.scrollTop = Math.max(0, (start - 1) * LINE_H - LINE_H);
+    requestAnimationFrame(() => {
+      syncingScroll.current = false;
+    });
   };
 
   const copy = async (side: "A" | "B") => {
@@ -806,7 +981,7 @@ export default function ComparePage() {
               {copied === "A" ? <FaCheck className="text-emerald-600" /> : <FaCopy />} {copied === "A" ? "Đã sao chép" : "Sao chép"}
             </button>
           </div>
-          <CodeEditor code={codeA} onChange={setCodeA} scoredLines={scored.a} side="A" colorBlind={colorBlind} scrollRef={scrollARef} onScroll={() => syncScroll("A")} />
+          <CodeEditor code={codeA} onChange={setCodeA} scoredLines={scored.a} side="A" colorBlind={colorBlind} scrollRef={scrollARef} onScroll={() => syncScroll("A")} focusRange={webSearchFocus?.side === "A" ? webSearchFocus : null} />
         </section>
 
         <section className={`min-w-0 space-y-3 ${mobileTab === "A" ? "hidden lg:block" : ""}`}>
@@ -816,7 +991,7 @@ export default function ComparePage() {
               {copied === "B" ? <FaCheck className="text-emerald-600" /> : <FaCopy />} {copied === "B" ? "Đã sao chép" : "Sao chép"}
             </button>
           </div>
-          <CodeEditor code={codeB} onChange={setCodeB} scoredLines={scored.b} side="B" colorBlind={colorBlind} scrollRef={scrollBRef} onScroll={() => syncScroll("B")} />
+          <CodeEditor code={codeB} onChange={setCodeB} scoredLines={scored.b} side="B" colorBlind={colorBlind} scrollRef={scrollBRef} onScroll={() => syncScroll("B")} focusRange={webSearchFocus?.side === "B" ? webSearchFocus : null} />
         </section>
       </div>
 
@@ -846,6 +1021,96 @@ export default function ComparePage() {
       </div>
 
       {/* Bảng diff dạng chữ cho screen reader / người dùng không thấy màu */}
+      <section className="rounded-xl border border-stone-200 bg-white p-5 shadow-sm" style={{ borderRadius: 12 }}>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold text-stone-900">Tìm kiếm mã nguồn trên Internet</h2>
+            <p className="mt-1 text-xs text-stone-600">
+              Tạo truy vấn từ mã đã chọn, tìm trên nguồn công khai, tải nội dung và so khớp với bài hiện tại. Chỉ dùng làm dấu hiệu tham khảo.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={webSearchTarget}
+              onChange={(e) => setWebSearchTarget(e.target.value as "A" | "B")}
+              className="rounded-lg border border-stone-200 bg-white px-2.5 py-2 text-xs font-medium text-stone-700 shadow-sm"
+              aria-label="Chọn bài để tìm trên Internet"
+            >
+              <option value="A">Bài A: {a?.fileName ?? ""}</option>
+              <option value="B">Bài B: {b?.fileName ?? ""}</option>
+            </select>
+            <button
+              type="button"
+              onClick={() => void runInternetSearch()}
+              disabled={webSearchLoading || !a || !b}
+              className="inline-flex items-center gap-2 rounded-xl bg-stone-900 px-3 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-stone-800 disabled:opacity-50"
+            >
+              <FaMagnifyingGlass /> {webSearchLoading ? "Đang tìm..." : "Tìm trên Internet"}
+            </button>
+          </div>
+        </div>
+
+        {webSearchError && (
+          <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+            {webSearchError}
+          </p>
+        )}
+
+        {webSearch && (
+          <div className="mt-4 space-y-3">
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-stone-600">
+              <span>Trạng thái: <span className="font-semibold text-stone-800">{webSearch.status ?? "—"}</span></span>
+              <span>Nguồn: <span className="font-semibold text-stone-800">{(webSearch.providers ?? []).join(", ") || "—"}</span></span>
+              <span>Truy vấn: <span className="font-semibold text-stone-800">{webSearch.totalQueries ?? 0}</span></span>
+              <span>Kết quả thô: <span className="font-semibold text-stone-800">{webSearch.totalResults ?? 0}</span></span>
+              <span>Khớp: <span className="font-semibold text-stone-800">{(webSearch.matches ?? []).length}</span></span>
+            </div>
+
+            {(webSearch.matches ?? []).length === 0 ? (
+              <p className="rounded-lg border border-dashed border-stone-200 bg-stone-50 px-4 py-4 text-sm text-stone-600">
+                Không tìm thấy mã nguồn công khai đủ giống. Nếu chưa bật, hãy cấu hình <code>ppa.internet-search.enabled=true</code> và token provider.
+              </p>
+            ) : (
+              <div className="overflow-auto rounded-xl border border-stone-100">
+                <table className="w-full min-w-[860px] border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-stone-50 text-left text-stone-600">
+                      <th className="px-3 py-2">Nguồn</th>
+                      <th className="px-3 py-2">Kho / File</th>
+                      <th className="px-3 py-2 text-right">Giống</th>
+                      <th className="px-3 py-2">Thuật toán</th>
+                      <th className="px-3 py-2">Trích đoạn</th>
+                      <th className="px-3 py-2">Liên kết</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(webSearch.matches ?? []).map((m, i) => (
+                      <tr key={m.matchId ?? i} className="border-t border-stone-100 align-top">
+                        <td className="px-3 py-2 font-medium text-stone-800">{m.provider ?? "—"}</td>
+                        <td className="px-3 py-2 text-stone-700">
+                          <div className="max-w-[260px] truncate font-semibold text-stone-800" title={m.repositoryName ?? ""}>{m.repositoryName || "—"}</div>
+                          <div className="max-w-[260px] truncate text-stone-500" title={m.filePath ?? ""}>{m.filePath || m.language || ""}</div>
+                        </td>
+                        <td className="px-3 py-2 text-right font-semibold text-stone-900">{m.similarityScore != null ? `${m.similarityScore}%` : "—"}</td>
+                        <td className="px-3 py-2 text-stone-600">{m.matchingAlgorithm ?? "—"}</td>
+                        <td className="px-3 py-2 text-stone-600">
+                          <div className="max-w-[320px] truncate" title={m.matchedExcerpt ?? ""}>{m.matchedExcerpt || "—"}</div>
+                        </td>
+                        <td className="px-3 py-2">
+                          {m.sourceUrl ? (
+                            <a href={m.sourceUrl} target="_blank" rel="noreferrer" className="font-semibold text-stone-700 underline underline-offset-2 hover:text-stone-900">Mở</a>
+                          ) : "—"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
       <details className="rounded-xl border border-stone-200 bg-white p-5 shadow-sm" style={{ borderRadius: 12 }}>
         <summary className="cursor-pointer text-sm font-semibold text-stone-900">Phương pháp phát hiện đoạn trùng</summary>
         <div className="mt-3 space-y-2 text-xs leading-relaxed text-stone-600">
@@ -898,3 +1163,4 @@ export default function ComparePage() {
     </div>
   );
 }
+
