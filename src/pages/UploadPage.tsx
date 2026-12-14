@@ -31,6 +31,7 @@ export default function UploadPage() {
   const [outcomeResults, setOutcomeResults] = useState<
     Array<{ codeId: number | null; fileName: string | null; studentName: string | null; status: string | null; message: string | null }>
   >([]);
+  const [outcomeAssignmentId, setOutcomeAssignmentId] = useState<string | null>(null);
   const [jobErrors, setJobErrors] = useState<string[]>([]);
   const [scanning, setScanning] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -38,15 +39,6 @@ export default function UploadPage() {
   const [eta, setEta] = useState<number | null>(null);
   const [step, setStep] = useState(0);
   const canceledRef = useRef(false);
-  // Theo dõi đợt quét đang xử lí trên BE để tránh nộp bài mới khi BE chưa xong.
-  const SCAN_FLAG = "ppa.upload.scanning.v1";
-  const [systemScanning, setSystemScanning] = useState<boolean>(() => {
-    try {
-      return sessionStorage.getItem(SCAN_FLAG) === "1";
-    } catch {
-      return false;
-    }
-  });
 
   useEffect(() => {
     return () => {
@@ -56,10 +48,6 @@ export default function UploadPage() {
   }, []);
 
   const startScan = async () => {
-    if (systemScanning) {
-      toast.info("Đang có đợt quét đang xử lý", "Vui lòng chờ hoàn tất hoặc xoá trạng thái đang xử lý trước khi nộp bài mới.");
-      return;
-    }
     if (files.length === 0) return;
 
     // Kiểm tra file không hợp lệ và file trùng tên trước khi gửi lên backend.
@@ -97,12 +85,6 @@ export default function UploadPage() {
     if (!ok) return;
 
     canceledRef.current = false;
-    try {
-      sessionStorage.setItem(SCAN_FLAG, "1");
-    } catch {
-      // Bỏ qua nếu sessionStorage bị chặn.
-    }
-    setSystemScanning(true);
     setScanning(true);
     setProgress(0);
     setProcessed(0);
@@ -131,9 +113,11 @@ export default function UploadPage() {
           },
           shouldContinue: () => !canceledRef.current,
           assignmentId: assignmentCode.trim() || undefined,
+          assignmentName: assignmentName.trim() || undefined,
         },
       );
       setOutcomeResults(outcome.results);
+      setOutcomeAssignmentId(outcome.assignmentId);
       setJobErrors(outcome.jobErrors ?? []);
 
       if (outcome.canceled) {
@@ -142,12 +126,6 @@ export default function UploadPage() {
         setProcessed(0);
         setEta(null);
         setStep(0);
-        try {
-          sessionStorage.removeItem(SCAN_FLAG);
-        } catch {
-          // Bỏ qua.
-        }
-        setSystemScanning(false);
         toast.info("Đã huỷ đợt quét", "Các file đã chọn vẫn được giữ nguyên.");
         return;
       }
@@ -162,12 +140,6 @@ export default function UploadPage() {
     } catch (exception) {
       setScanning(false);
       setStep(0);
-      try {
-        sessionStorage.removeItem("ppa.upload.scanning.v1");
-      } catch {
-        // Bỏ qua.
-      }
-      setSystemScanning(false);
       toast.error(
         "Quét thất bại",
         `Không gọi được backend: ${exception instanceof Error ? exception.message : String(exception)}`,
@@ -178,14 +150,18 @@ export default function UploadPage() {
     setScanning(false);
     setStep(2);
     setEta(0);
-    try {
-      sessionStorage.removeItem("ppa.upload.scanning.v1");
-    } catch {
-      // Bỏ qua.
-    }
-    setSystemScanning(false);
-    toast.success(`Đã quét xong ${total} file`, "Đang mở trang kết quả…");
-    window.setTimeout(() => navigate("/results"), 900);
+    toast.success(`Đã quét xong ${total} file`, "Xem tóm tắt bên dưới rồi mở trang kết quả.");
+  };
+
+  const startNewScan = () => {
+    setFiles([]);
+    setOutcomeResults([]);
+    setOutcomeAssignmentId(null);
+    setJobErrors([]);
+    setProgress(0);
+    setProcessed(0);
+    setEta(null);
+    setStep(0);
   };
 
   const cancelScan = async () => {
@@ -203,37 +179,13 @@ export default function UploadPage() {
     <div className="mx-auto max-w-3xl space-y-8">
       {/* Header */}
       <div className="border-b border-stone-200/80 pb-6">
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-500">PPA / Bài nộp</p>
+        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-600">PPA / Bài nộp</p>
         <h1 className="mt-2 font-serif text-3xl font-semibold tracking-tight text-stone-900 md:text-4xl">Nạp bài nộp để quét</h1>
         <p className="mt-2 max-w-2xl text-sm leading-relaxed text-stone-600">
           Có thể nạp nhiều file code, cả thư mục hoặc file zip. Hệ thống tự tách nội dung zip
           thành danh sách file riêng, giữ nguyên đường dẫn để dễ rà soát.
         </p>
       </div>
-
-      {systemScanning && !scanning && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
-          <p className="font-semibold">Đang có đợt quét đang xử lý trên hệ thống</p>
-          <p className="mt-1 text-xs">
-            Backend vẫn đang xử lý đợt quét trước. Kết quả sẽ xuất hiện ở trang Kết quả khi hoàn tất.
-            Nếu bạn chắc chắn đợt quét đã kết thúc, hãy xoá trạng thái đang xử lý.
-          </p>
-          <button
-            type="button"
-            onClick={() => {
-              try {
-                sessionStorage.removeItem(SCAN_FLAG);
-              } catch {
-                // Bỏ qua.
-              }
-              setSystemScanning(false);
-            }}
-            className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-800 transition hover:bg-amber-100"
-          >
-            Xoá trạng thái đang xử lý
-          </button>
-        </div>
-      )}
 
       {/* Steps */}
       <ol className="flex items-center gap-3 rounded-xl border border-stone-200 bg-white p-4 shadow-sm">
@@ -295,7 +247,7 @@ export default function UploadPage() {
             <div className="mt-7 flex items-center justify-between border-t border-stone-100 pt-5">
               <p className="text-xs text-stone-600">{files.length ? `Đã có ${files.length} file sẵn sàng` : "Chưa chọn file nào"}</p>
               <button
-                disabled={files.length === 0 || scanning || systemScanning}
+                disabled={files.length === 0 || scanning}
                 onClick={() => void startScan()}
                 data-guide="upload-continue"
                 className="inline-flex items-center gap-2 rounded-xl bg-stone-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:-translate-y-0.5 hover:bg-stone-800 hover:shadow-md disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:translate-y-0 disabled:hover:shadow-sm"
@@ -368,7 +320,10 @@ export default function UploadPage() {
                 <p className="mt-1 text-sm text-stone-600">
                   {outcomeResults.filter((r) => (r.status ?? "").toLowerCase() === "ok" || (r.status ?? "").toLowerCase() === "success").length}
                   /{outcomeResults.length} file thành công
-                  {assignmentCode.trim() ? ` · assignment ${assignmentCode.trim()}` : ""}. Đang mở trang kết quả…
+                  {assignmentName.trim() ? ` · ${assignmentName.trim()}` : ""}
+                  {outcomeAssignmentId
+                    ? ` · mã ${outcomeAssignmentId.replace(/^ASSIGNMENT_/, "").slice(-10)}`
+                    : ""}.
                 </p>
 
                 {jobErrors.length > 0 && (
@@ -422,6 +377,23 @@ export default function UploadPage() {
                     </table>
                   </div>
                 )}
+
+                <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => navigate("/results")}
+                    className="inline-flex items-center gap-2 rounded-xl bg-stone-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-stone-800"
+                  >
+                    Xem kết quả <FaArrowRight className="text-xs" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={startNewScan}
+                    className="inline-flex items-center gap-2 rounded-xl border border-stone-200 bg-white px-4 py-2.5 text-sm font-semibold text-stone-700 shadow-sm transition hover:border-stone-300 hover:bg-stone-50"
+                  >
+                    Nạp đợt khác
+                  </button>
+                </div>
               </>
             )}
           </div>

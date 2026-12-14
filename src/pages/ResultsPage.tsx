@@ -1,11 +1,11 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { FaCodeCompare, FaMagnifyingGlass, FaSliders, FaXmark } from "react-icons/fa6";
+import { FaCheck, FaCodeCompare, FaMagnifyingGlass, FaSliders, FaXmark } from "react-icons/fa6";
 import type { PairRelation, Submission } from "../data/types";
 import { useBackendData } from "../shared/hook/backend-data-context";
 import PaginationControl from "../shared/Components/UI/Pagination/PaginationControl";
 import ItemsPerPageSelector from "../shared/Components/UI/Selector/ItemsPerPageSelector";
-import { EmptyState } from "../shared/Components/UI/feedback/StatePanel";
+import { EmptyState, ErrorState } from "../shared/Components/UI/feedback/StatePanel";
 import { useToast } from "../shared/Components/UI/feedback/Toast";
 import { usePrefs } from "../shared/hook/prefs-context";
 import ExportButtons from "../features/plagiarism/components/ExportButtons";
@@ -62,11 +62,24 @@ export default function ResultsPage() {
   const navigate = useNavigate();
   const toast = useToast();
   // Nguồn dữ liệu THẬT từ backend (UI giữ nguyên 100%).
-  const { submissions: submissions, pairs: pairRelations } = useBackendData();
+  const {
+    status,
+    error,
+    reload,
+    assignmentId,
+    assignmentName,
+    lastScanAt,
+    submissions: submissions,
+    pairs: pairRelations,
+  } = useBackendData();
+  const lastScanLabel =
+    lastScanAt && !Number.isNaN(Date.parse(lastScanAt))
+      ? new Date(lastScanAt).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" })
+      : null;
   const { density } = usePrefs();
   const rowPad = density === "compact" ? "p-3" : "p-4";
   const [page, setPage] = useState(1);
-  const [perPage, setPerPage] = useState(5);
+  const [perPage, setPerPage] = useState(10);
   const [query, setQuery] = useState("");
   const [label, setLabel] = useState<LabelFilter>("all");
   const [sort, setSort] = useState<SortKey>("similarity");
@@ -296,12 +309,42 @@ export default function ResultsPage() {
   return (
     <div className="space-y-8">
       <div className="border-b border-stone-200/80 pb-6">
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-500">PPA / Kết quả</p>
+        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-600">PPA / Kết quả</p>
         <h1 className="mt-2 font-serif text-3xl font-semibold tracking-tight text-stone-900 md:text-4xl">Kết quả quét đạo văn</h1>
         <p className="mt-2 max-w-2xl text-sm leading-relaxed text-stone-600">
           Danh sách bài nộp sau khi chuẩn hóa và so sánh. Chọn 2 bài bất kỳ để mở trang đối chiếu song song.
         </p>
+        <p className="mt-2 text-xs text-stone-500">
+          Đợt quét:{" "}
+          <span className="font-medium text-stone-700">
+            {assignmentName ?? assignmentId ?? "chưa chọn"}
+          </span>
+          {lastScanLabel ? ` · cập nhật ${lastScanLabel}` : ""}
+        </p>
       </div>
+
+      {status === "error" && (
+        <ErrorState
+          title="Không tải được kết quả từ backend"
+          description={`Các số liệu bên dưới chỉ là giá trị mặc định, không phải kết quả quét.${error ? ` Chi tiết: ${error.slice(0, 240)}` : ""}`}
+          onRetry={reload}
+        />
+      )}
+
+      {status === "empty" && (
+        <EmptyState
+          title="Chưa có đợt quét nào"
+          description="Backend đã kết nối nhưng chưa có kết quả. Nạp bài nộp để bắt đầu đợt quét đầu tiên."
+          action={
+            <Link
+              to="/upload"
+              className="inline-flex items-center gap-2 rounded-xl bg-stone-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-stone-800"
+            >
+              Nạp bài nộp
+            </Link>
+          }
+        />
+      )}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -474,7 +517,17 @@ export default function ResultsPage() {
                   isSelected ? "bg-amber-500" : "bg-transparent"
                 }`}
               />
-              {/* Checkbox ẩn hoàn toàn — chọn bài bằng cách bấm vào khung (và phím Space/Enter khi focus). */}
+              {/* Checkbox hiển thị — chọn bài bằng cách bấm vào khung (và phím Space/Enter khi focus). */}
+              <span
+                aria-hidden="true"
+                className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-colors ${
+                  isSelected
+                    ? "border-amber-600 bg-amber-600 text-white"
+                    : "border-stone-300 bg-white text-transparent"
+                }`}
+              >
+                <FaCheck size={11} />
+              </span>
               {isSelected && (
                 <span className="shrink-0 rounded-full bg-amber-500 px-2 py-0.5 text-xs font-bold text-white shadow-sm">
                   {pickOrder === 0 ? "Bài A" : pickOrder === 1 ? "Bài B" : "Đã chọn"}
@@ -510,24 +563,43 @@ export default function ResultsPage() {
           );
         })}
         {paged.length === 0 && (
-          <EmptyState
-            icon={<FaMagnifyingGlass size={16} />}
-            title="Không tìm thấy bài nộp nào"
-            description="Thử xoá bộ lọc trạng thái hoặc tìm với từ khoá khác."
-            action={
-              <button
-                type="button"
-                onClick={() => {
-                  setQuery("");
-                  setLabel("all");
-                  setPage(1);
-                }}
-                className="rounded-xl border border-stone-200 bg-white px-3 py-1.5 text-xs font-semibold text-stone-700 shadow-sm transition hover:-translate-y-0.5 hover:border-stone-300 hover:bg-stone-50"
-              >
-                Xoá bộ lọc
-              </button>
-            }
-          />
+          status === "error" ? (
+            <p className="rounded-xl border border-stone-200 bg-white p-6 text-center text-sm text-stone-600">
+              Không có dữ liệu để hiển thị — không phải đợt quét sạch.
+            </p>
+          ) : status === "empty" ? (
+            <EmptyState
+              title="Chưa có đợt quét nào"
+              description="Nạp bài nộp để bắt đầu đợt quét đầu tiên."
+              action={
+                <Link
+                  to="/upload"
+                  className="rounded-xl bg-stone-900 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-stone-800"
+                >
+                  Nạp bài nộp
+                </Link>
+              }
+            />
+          ) : (
+            <EmptyState
+              icon={<FaMagnifyingGlass size={16} />}
+              title="Không tìm thấy bài nộp nào"
+              description="Thử xoá bộ lọc trạng thái hoặc tìm với từ khoá khác."
+              action={
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuery("");
+                    setLabel("all");
+                    setPage(1);
+                  }}
+                  className="rounded-xl border border-stone-200 bg-white px-3 py-1.5 text-xs font-semibold text-stone-700 shadow-sm transition hover:-translate-y-0.5 hover:border-stone-300 hover:bg-stone-50"
+                >
+                  Xoá bộ lọc
+                </button>
+              }
+            />
+          )
         )}
       </div>
 

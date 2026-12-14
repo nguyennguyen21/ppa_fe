@@ -107,7 +107,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             return (
               <div
                 key={item.id}
-                role="status"
+                role={item.variant === "error" ? "alert" : "status"}
                 className="toast-in pointer-events-auto flex w-full items-start gap-3 overflow-hidden border border-stone-200 bg-white p-4 shadow-xl shadow-stone-900/15 backdrop-blur"
                 style={{ borderRadius: 14 }}
               >

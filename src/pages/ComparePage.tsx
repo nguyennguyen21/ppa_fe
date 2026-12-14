@@ -720,7 +720,7 @@ export default function ComparePage() {
     return (
       <div className="space-y-8">
         <div className="border-b border-stone-200/80 pb-6">
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-500">PPA / So sánh</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-600">PPA / So sánh</p>
           <h1 className="mt-2 flex items-center gap-2 font-serif text-3xl font-semibold tracking-tight text-stone-900 md:text-4xl">
             <FaCodeCompare className="text-stone-600" /> Chọn hai bài để đối chiếu
           </h1>
@@ -879,7 +879,7 @@ export default function ComparePage() {
     <div className="space-y-8">
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-stone-200/80 pb-6">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-500">PPA / So sánh</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-600">PPA / So sánh</p>
           <h1 className="mt-2 flex items-center gap-2 font-serif text-3xl font-semibold tracking-tight text-stone-900 md:text-4xl">
             <FaCodeCompare className="text-stone-600" /> So sánh hai đoạn code
           </h1>

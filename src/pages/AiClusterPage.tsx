@@ -146,7 +146,7 @@ export default function AiClusterPage() {
       <div className="space-y-8">
         <div className="border-b border-stone-200/80 pb-6">
           <div className="flex items-center justify-between gap-3">
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-500">
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-600">
               PPA / Mô hình cụm
             </p>
           </div>
@@ -213,7 +213,7 @@ export default function AiClusterPage() {
       {/* Header */}
       <div className="border-b border-stone-200/80 pb-6">
         <div className="flex items-center justify-between gap-3">
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-500">
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-600">
             PPA / Mô hình cụm
           </p>
         </div>

@@ -1,12 +1,12 @@
 
 import { useState } from "react";
 import type { CSSProperties, MouseEvent, ReactNode } from "react";
-import { NavLink, useLocation } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import type { IconType } from "react-icons";
 import { useTheme } from "../../../hook/theme-context";
 
 import { MdDashboard, MdPerson } from "react-icons/md";
-import { FaUpload, FaCodeCompare, FaListCheck, FaChartSimple, FaRobot, FaCircleNodes } from "react-icons/fa6";
+import { FaUpload, FaCodeCompare, FaListCheck, FaChartSimple, FaRobot } from "react-icons/fa6";
 
 // 1. Kiểu dữ liệu của từng mục menu
 export interface HamburgerBarItem {
@@ -14,6 +14,8 @@ export interface HamburgerBarItem {
   label: string;
   icon: IconType;
   to: string;
+  /** Tiền tố route dùng khi có trang con chưa có mục riêng (vd /ai-detect/analyze). */
+  routePrefix?: string;
   end?: boolean;
   disabled?: boolean;
 }
@@ -43,13 +45,9 @@ const defaultItems: HamburgerBarItem[] = [
     id: "ai-detect",
     label: "Phân loại AI",
     icon: FaRobot,
-    to: "/ai-detect/kho-mau",
-  },
-  {
-    id: "ai-cluster",
-    label: "Mô hình cụm",
-    icon: FaCircleNodes,
-    to: "/ai-detect/cum",
+    // Một mục cho cả khu vực: landing → kho kết quả / mô hình cụm.
+    to: "/ai-detect",
+    routePrefix: "/ai-detect",
   },
   {
     id: "compare",
@@ -113,7 +111,7 @@ export interface HamburgerBarProps {
 // 4. Component chính
 const HamburgerBar = ({
   items = defaultItems,
-  defaultActive = "upload",
+  defaultActive = "",
   orientation = "vertical",
   showLabels = false,
   width = "64px",
@@ -159,20 +157,30 @@ const HamburgerBar = ({
 
   // Kiểm tra mục menu có tương ứng với URL hiện tại không
   const getActiveItem = () => {
-    return items.find((item) => {
-      if (item.disabled || disabled) {
-        return false;
-      }
+    if (disabled) return undefined;
 
-      if (item.end) {
-        return location.pathname === item.to;
-      }
-
+    const matchByRoute = (item: HamburgerBarItem) => {
+      if (item.disabled) return false;
+      if (item.end) return location.pathname === item.to;
       return (
         location.pathname === item.to ||
         location.pathname.startsWith(`${item.to}/`)
       );
-    });
+    };
+
+    const direct = items.find(matchByRoute);
+    if (direct) return direct;
+
+    // Trang con chưa có mục riêng (vd /ai-detect/analyze) → mục có routePrefix dài nhất.
+    return items
+      .filter(
+        (item) =>
+          !item.disabled &&
+          Boolean(item.routePrefix) &&
+          (location.pathname === item.routePrefix ||
+            location.pathname.startsWith(`${item.routePrefix}/`)),
+      )
+      .sort((a, b) => (b.routePrefix?.length ?? 0) - (a.routePrefix?.length ?? 0))[0];
   };
 
   // Ưu tiên đường dẫn hiện tại; nếu chưa khớp thì dùng state ban đầu
@@ -245,10 +253,9 @@ const HamburgerBar = ({
         };
 
         return (
-          <NavLink
+          <Link
             key={item.id}
             to={item.to}
-            end={item.end ?? false}
             aria-label={item.label}
             aria-current={isActive ? "page" : undefined}
             aria-disabled={isDisabled || undefined}
@@ -306,7 +313,7 @@ const HamburgerBar = ({
                 {item.label}
               </span>
             )}
-          </NavLink>
+          </Link>
         );
       })}
 

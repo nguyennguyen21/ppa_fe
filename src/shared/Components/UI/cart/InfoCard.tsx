@@ -94,14 +94,18 @@ const InfoCard: React.FC<InfoCardProps> = ({
       </div>
 
       {/* Content Area */}
-      <div className="flex flex-col gap-1 min-w-0">
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
         {/* Title Row */}
-        <div className="flex items-center gap-2">
-          <h2 className={`text-lg font-semibold ${titleColor} truncate`}>
+        <div className="flex items-start gap-2">
+          <h2 className={`text-base font-semibold leading-snug ${titleColor}`} title={title}>
             {title}
           </h2>
           {showInfoIcon && (
-            <FaInfoCircle className="w-5 h-5 text-stone-600 cursor-help flex-shrink-0 hover:text-stone-900 transition-colors" />
+            <FaInfoCircle
+              className="mt-0.5 h-4 w-4 flex-shrink-0 cursor-help text-stone-500 transition-colors hover:text-stone-900"
+              title={description ?? title}
+              aria-label={description ?? title}
+            />
           )}
         </div>
 
