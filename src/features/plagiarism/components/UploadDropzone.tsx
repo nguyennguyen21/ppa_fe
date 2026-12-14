@@ -209,6 +209,7 @@ export default function UploadDropzone({ files, onFilesChange, maxSizeMB = 100 }
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Tìm file theo tên..."
+                aria-label="Tìm file theo tên"
                 className="w-full border border-stone-300 bg-white py-2 pl-9 pr-3 text-sm text-stone-800 focus:border-stone-900 focus:outline-none"
                 style={{ borderRadius: 10 }}
               />
@@ -260,7 +261,7 @@ export default function UploadDropzone({ files, onFilesChange, maxSizeMB = 100 }
                         f.type === "zip" ? "bg-stone-900 text-white" : "bg-stone-100 text-stone-600"}`} style={{ borderRadius: 999 }}>
                         {f.type === "zip" ? "Zip" : "File"}
                       </span>
-                      <span className={`shrink-0 rounded-lg px-2 py-1.5 text-xs font-semibold ${f.actorType === "ai" ? "bg-violet-50 text-violet-700" : f.actorType === "human" ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}>
+                      <span className={`shrink-0 rounded-lg px-2 py-1.5 text-xs font-semibold ${f.actorType === "ai" ? "bg-amber-50 text-amber-700" : f.actorType === "human" ? "bg-emerald-50 text-emerald-700" : "bg-stone-100 text-stone-600"}`}>
                         {f.actorType === "ai" ? "AI" : f.actorType === "human" ? "Human" : "Unknown"}
                       </span>
                       <button

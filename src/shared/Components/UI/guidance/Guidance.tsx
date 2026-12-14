@@ -20,8 +20,8 @@ interface GuideContent {
 
 const GUIDES: Record<string, GuideContent> = {
   "upload-continue": {
-    title: "Bước tiếp theo",
-    body: "Sau khi đã chọn file, bấm Tiếp tục để chọn ngôn ngữ, ngưỡng cảnh báo và tuỳ chọn chuẩn hoá trước khi quét.",
+    title: "Bắt đầu quét",
+    body: "Kiểm tra tên bài tập, mã assignment (nếu có) và danh sách file. Bấm Tiếp tục để quét; tiến trình và thời gian còn lại tính theo số file thực tế, và bạn có thể huỷ giữa chừng.",
   },
   "upload-start": {
     title: "Bắt đầu quét",
@@ -45,7 +45,7 @@ const GUIDES: Record<string, GuideContent> = {
   },
   "results-select": {
     title: "Chọn bài để so sánh",
-    body: "Tích vào ô chọn ở mỗi bài. Chọn đúng 2 bài rồi bấm So sánh để mở trang đối chiếu song song.",
+    body: "Bấm vào một bài (hoặc nhấn Space khi đang focus) để chọn. Chọn đúng 2 bài rồi bấm So sánh để mở trang đối chiếu song song.",
   },
   "results-compare": {
     title: "So sánh 2 bài đã chọn",

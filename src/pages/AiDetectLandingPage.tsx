@@ -154,7 +154,7 @@ export default function AiDetectLandingPage() {
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-stone-200/80 pb-6">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-500">
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-600">
             PPA / Phân loại
           </p>
           <h1 className="mt-2 font-serif text-3xl font-semibold tracking-tight text-stone-900 md:text-4xl">

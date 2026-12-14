@@ -38,6 +38,11 @@ const META: Record<string, PageMeta> = {
     description:
       "Trực quan hoá các cặp bài tương đồng, cụm liên kết và mức độ liên hệ giữa các bài nộp.",
   },
+  "/ai-detect": {
+    title: "Phân loại AI — PPA",
+    description:
+      "Phân loại bài nộp do AI sinh hay do người viết, xem kho kết quả, mô hình cụm và phân tích mã nguồn.",
+  },
   "/ai-detect/kho-mau": {
     title: "Kho kết quả phân tích — PPA",
     description: "Danh sách kết quả phân loại AI, người viết và hỗn hợp do backend trả về.",

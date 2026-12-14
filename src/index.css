@@ -577,6 +577,17 @@ textarea:focus {
   border-color: #d6d3d1;
 }
 
+/* Placeholder: mặc định của trình duyệt quá nhạt, đặc biệt trên nền sáng. */
+input::placeholder,
+textarea::placeholder {
+  color: #78716c;
+  opacity: 1;
+}
+.dark input::placeholder,
+.dark textarea::placeholder {
+  color: #a8a29e;
+}
+
 /* Table polish */
 table thead th {
   font-weight: 600;
@@ -599,15 +610,6 @@ table tbody tr:hover {
 a.block:hover .border.border-stone-200.bg-white,
 a:hover > .border.border-stone-200.bg-white {
   transform: none;
-}
-
-/* ------------------------------------------------ Route progress bar */
-@keyframes route-progress {
-  from { transform: translateX(-40%); }
-  to { transform: translateX(120%); }
-}
-.route-progress {
-  animation: route-progress 450ms ease-out;
 }
 
 /* ------------------------------------------------ Density + color-blind */
@@ -654,7 +656,7 @@ html[data-density="compact"] .text-xs {
   :root { --row-pad-y: 10px; }
   html, body { background: #ffffff !important; color: #1c1917 !important; }
   /* Ẩn header/sidebar/toast/guidance/controls để in chỉ còn nội dung. */
-  header, nav, aside, .route-progress,
+  header, nav, aside,
   [role="dialog"][aria-label^="Hướng dẫn"],
   [aria-label="Thông báo"],
   button {

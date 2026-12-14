@@ -112,7 +112,7 @@ const ClustersCard: React.FC<ClustersCardProps> = ({
       {showViewAll && (
         <button
           onClick={onViewAllClick}
-          className={`flex items-center justify-center gap-1 text-sm font-medium ${linkColor} hover:opacity-80 transition-opacity w-full mt-2`}
+          className={`flex min-h-9 items-center justify-center gap-1 py-2 text-sm font-medium ${linkColor} hover:opacity-80 transition-opacity w-full mt-2`}
         >
           {viewAllText}
           <FaChevronRight className="w-4 h-4" />

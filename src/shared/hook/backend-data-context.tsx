@@ -102,6 +102,12 @@ interface BackendDataValue {
   status: BackendStatus;
   /** Assignment đang được dùng cho toàn bộ trang tổng quan/kết quả. */
   assignmentId: string | null;
+  /** Tên bài tập của assignment đang xem (do giảng viên nhập khi nạp). */
+  assignmentName: string | null;
+  /** Các đợt gần đây để chuyển nhanh trong shell. */
+  assignments: Array<{ id: string; name: string | null }>;
+  /** Thời điểm backend chạy so sánh gần nhất cho assignment đang xem. */
+  lastScanAt: string | null;
   /** Danh sách bài nộp thật (object khớp interface Submission của UI). */
   submissions: Submission[];
   /** Các cặp tương đồng thật (object khớp interface PairRelation của UI). */
@@ -135,6 +141,8 @@ interface BackendDataValue {
       actorType?: UploadActorType;
       /** Mã assignment do giảng viên nhập; bỏ trống để sinh tự động. */
       assignmentId?: string;
+      /** Tên bài tập do giảng viên nhập; gửi lên backend và lưu cục bộ để hiển thị. */
+      assignmentName?: string;
     },
   ) => Promise<ScanOutcome>;
 }
@@ -172,6 +180,13 @@ function readCatalog(): Catalog {
 
 function readRecentAssignments(): string[] {
   return readStored<string[]>(LS_CANDIDATES_KEY, []);
+}
+
+const LS_ASSIGNMENT_NAMES_KEY = "ppa.assignmentNames.v1";
+
+/** Tên bài tập theo assignment (backend chưa có cột tên nên lưu cục bộ để hiển thị). */
+function readAssignmentNames(): Record<string, string> {
+  return readStored<Record<string, string>>(LS_ASSIGNMENT_NAMES_KEY, {});
 }
 
 const LS_ASSIGNMENT_CODEIDS_KEY = "ppa.assignmentCodeIds.v1";
@@ -567,6 +582,9 @@ const BackendDataContext = createContext<BackendDataValue | undefined>(undefined
 export function BackendDataProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<BackendStatus>("connecting");
   const [assignmentId, setAssignmentId] = useState<string | null>(null);
+  const [assignmentNames, setAssignmentNames] = useState<Record<string, string>>(readAssignmentNames);
+  const [recentIds, setRecentIds] = useState<string[]>(readRecentAssignments);
+  const [lastScanAt, setLastScanAt] = useState<string | null>(null);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [pairRelations, setPairRelations] = useState<PairRelation[]>([]);
   const [activity, setActivity] = useState<RecentActivityItem[]>([]);
@@ -595,9 +613,12 @@ export function BackendDataProvider({ children }: { children: ReactNode }) {
       setAssignmentId(usedAssignment);
       setStatus("ready");
       setError(null);
+      setLastScanAt(snapshot.executedAt ?? null);
       writeStored(LS_ASSIGNMENT_KEY, usedAssignment);
       const others = readRecentAssignments().filter((id) => id !== usedAssignment);
-      writeStored(LS_CANDIDATES_KEY, [usedAssignment, ...others].slice(0, 6));
+      const nextRecent = [usedAssignment, ...others].slice(0, 6);
+      writeStored(LS_CANDIDATES_KEY, nextRecent);
+      setRecentIds(nextRecent);
     },
     [],
   );
@@ -613,7 +634,20 @@ export function BackendDataProvider({ children }: { children: ReactNode }) {
         .filter((value): value is string => typeof value === "string" && value.trim() !== "");
       const unique = [...new Set(candidates)];
 
+      setLastScanAt(null);
       let lastError: string | null = null;
+
+      if (unique.length === 0) {
+        // Chưa từng quét trên máy này: vẫn phải phân biệt "backend chết" với
+        // "backend sống nhưng chưa có dữ liệu". 5xx qua dev-proxy cũng là chết.
+        try {
+          const probe = await fetch("/api/v1/actors", { method: "GET" });
+          if (probe.status >= 500) lastError = `HTTP ${probe.status}`;
+        } catch (exception) {
+          lastError = exception instanceof Error ? exception.message : String(exception);
+        }
+      }
+
       for (const candidate of unique) {
         try {
           const snapshot = await api.getSimilarityResults(candidate);
@@ -781,8 +815,20 @@ export function BackendDataProvider({ children }: { children: ReactNode }) {
 
   const uploadAndScan = useCallback<BackendDataValue["uploadAndScan"]>(
     async (items, language, options) => {
-      const { onProgress, shouldContinue, actorType = "unknown", assignmentId: requestedAssignmentId } = options;
+      const {
+        onProgress,
+        shouldContinue,
+        actorType = "unknown",
+        assignmentId: requestedAssignmentId,
+        assignmentName: requestedAssignmentName,
+      } = options;
       const assignmentIdNow = requestedAssignmentId?.trim() || `${ASSIGNMENT_PREFIX}${Date.now()}`;
+      const assignmentNameNow = requestedAssignmentName?.trim() ?? "";
+      if (assignmentNameNow) {
+        const names = { ...readAssignmentNames(), [assignmentIdNow]: assignmentNameNow };
+        writeStored(LS_ASSIGNMENT_NAMES_KEY, names);
+        setAssignmentNames(names);
+      }
       const jobErrors: string[] = [];
       const catalogUpdate: Catalog = {};
       const results: BatchUploadResultDto[] = [];
@@ -810,6 +856,7 @@ export function BackendDataProvider({ children }: { children: ReactNode }) {
             // để backend tự phát hiện theo phần mở rộng/nội dung.
             language: languageCodeFromFileName(item.name) || language || undefined,
             actorType: item.actorType ?? actorType,
+            assignmentName: assignmentNameNow || undefined,
           });
           const uploaded = response.results?.[0];
           const codeId = uploaded?.codeId != null ? uploaded.codeId : null;
@@ -959,10 +1006,22 @@ export function BackendDataProvider({ children }: { children: ReactNode }) {
     [applySnapshot],
   );
 
+  const assignmentName = assignmentId ? assignmentNames[assignmentId] ?? null : null;
+
+  const assignments = useMemo(() => {
+    const ids = [assignmentId, ...recentIds].filter(
+      (id): id is string => typeof id === "string" && id.trim() !== "",
+    );
+    return [...new Set(ids)].map((id) => ({ id, name: assignmentNames[id] ?? null }));
+  }, [assignmentId, recentIds, assignmentNames]);
+
   const value = useMemo<BackendDataValue>(
     () => ({
       status,
       assignmentId,
+      assignmentName,
+      assignments,
+      lastScanAt,
       submissions,
       pairs: pairRelations,
       activity,
@@ -979,6 +1038,9 @@ export function BackendDataProvider({ children }: { children: ReactNode }) {
     [
       status,
       assignmentId,
+      assignmentName,
+      assignments,
+      lastScanAt,
       submissions,
       pairRelations,
       activity,

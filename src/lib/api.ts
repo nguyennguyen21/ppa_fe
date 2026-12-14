@@ -274,12 +274,15 @@ export const api = {
     submissionBatch?: string;
     language?: string;
     actorType?: string;
+    /** Tên bài tập hiển thị; backend hiện bỏ qua nhưng nhận field để lưu khi được hỗ trợ. */
+    assignmentName?: string;
   }) => {
     const form = new FormData();
     form.append("files", input.blob, input.fileName);
     form.append("assignmentId", input.assignmentId);
     if (input.studentName) form.append("studentName", input.studentName);
     if (input.submissionBatch) form.append("submissionBatch", input.submissionBatch);
+    if (input.assignmentName) form.append("assignmentName", input.assignmentName);
     if (input.language) form.append("language", input.language);
     if (input.actorType) form.append("actorType", input.actorType);
     return readJson<BatchUploadResponseDto>("/api/v1/snippets/upload", { method: "POST", body: form });

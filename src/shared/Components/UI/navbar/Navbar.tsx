@@ -8,6 +8,7 @@ import HamburgerBar from "./HambugerBar";
 
 import SettingsMenu from "./SettingsMenu";
 import { useTheme } from "../../../hook/theme-context";
+import { useBackendData } from "../../../hook/backend-data-context";
 
 interface NavbarProps {
   children: ReactNode;
@@ -26,6 +27,14 @@ const readOpenState = () => {
 const Navbar = ({ children }: NavbarProps) => {
   const [isMenuOpen, setIsMenuOpen] = useState(readOpenState);
   const { isDark, toggle } = useTheme();
+  const { status, error, assignmentId, assignments, setAssignment, reload } = useBackendData();
+
+  const statusView = {
+    connecting: { dot: "bg-amber-500 animate-pulse", label: "Đang kết nối…", tone: "text-stone-600" },
+    ready: { dot: "bg-emerald-600", label: "Hệ thống sẵn sàng", tone: "text-stone-600" },
+    empty: { dot: "bg-stone-400", label: "Chưa có dữ liệu quét", tone: "text-stone-600" },
+    error: { dot: "bg-red-600", label: "Mất kết nối backend", tone: "text-red-700" },
+  }[status];
 
   const setMenuOpen = (value: boolean) => {
     setIsMenuOpen(value);
@@ -67,10 +76,37 @@ const Navbar = ({ children }: NavbarProps) => {
           </Link>
 
           <div className="ml-auto flex items-center gap-2">
-            <span className="hidden items-center gap-2 text-xs text-stone-600 md:flex">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
-              Hệ thống sẵn sàng
+            {assignments.length > 0 && (
+              <label className="hidden items-center gap-1.5 text-xs text-stone-600 lg:flex" title={assignmentId ?? undefined}>
+                <span className="sr-only">Đợt quét đang xem</span>
+                <select
+                  value={assignmentId ?? ""}
+                  onChange={(event) => setAssignment(event.target.value)}
+                  className="max-w-[190px] rounded-md border border-stone-200 bg-white px-2 py-1 text-xs text-stone-700 transition-colors hover:border-stone-300 focus:border-stone-900 focus:outline-none dark:border-stone-700 dark:bg-stone-900 dark:text-stone-200"
+                >
+                  {!assignmentId && <option value="">Chọn đợt quét</option>}
+                  {assignments.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name ?? `Đợt ${item.id.replace(/^ASSIGNMENT_/, "").slice(-8)}`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            <span className="hidden items-center gap-2 text-xs md:flex" role="status" aria-live="polite" title={error ?? undefined}>
+              <span className={`h-1.5 w-1.5 rounded-full ${statusView.dot}`} />
+              <span className={statusView.tone}>{statusView.label}</span>
             </span>
+            {status === "error" && (
+              <button
+                type="button"
+                onClick={reload}
+                className="rounded-md border border-red-200 bg-red-50 px-2 py-1 text-xs font-semibold text-red-700 transition-colors hover:bg-red-100 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300"
+              >
+                Thử lại
+              </button>
+            )}
             <button
               type="button"
               onClick={toggle}

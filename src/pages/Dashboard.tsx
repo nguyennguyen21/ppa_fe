@@ -5,7 +5,7 @@ import type { Submission } from "../data/types";
 import type { LibrarySample } from "../data/aiSampleTypes";
 import { useBackendData, languageFromFileName } from "../shared/hook/backend-data-context";
 import { type Verdict } from "../features/plagiarism/utils/aiClassify";
-import { EmptyState } from "../shared/Components/UI/feedback/StatePanel";
+import { EmptyState, ErrorState } from "../shared/Components/UI/feedback/StatePanel";
 import InfoCard from "../shared/Components/UI/cart/InfoCard";
 import PaginationControl from "../shared/Components/UI/Pagination/PaginationControl";
 import ClustersCard from "../shared/Components/UI/cart/ClustersCard";
@@ -48,7 +48,7 @@ function DashboardDonut({ plag, suspicious, innocent }: { plag: number; suspicio
           <li className="pt-1 text-xs text-stone-500">Tổng {total} bài nộp</li>
         </ul>
       </div>
-      <Link to="/results" className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-stone-900">
+      <Link to="/results" className="mt-4 inline-flex min-h-9 items-center gap-1.5 py-2 text-xs font-semibold text-stone-900">
         Xem chi tiết <FaArrowRight className="text-xs" />
       </Link>
     </div>
@@ -107,10 +107,10 @@ const verdictName = (verdict: Verdict) =>
 
 const verdictDot = (verdict: Verdict) =>
   verdict === "ai"
-    ? "bg-stone-900 ring-1 ring-stone-900"
+    ? "bg-amber-500"
     : verdict === "human"
-      ? "bg-white ring-2 ring-stone-900"
-      : "bg-stone-300 ring-1 ring-stone-300";
+      ? "bg-emerald-600"
+      : "bg-stone-400";
 
 function AiStatsSection() {
   const toast = useToast();
@@ -209,9 +209,9 @@ function AiStatsSection() {
     const high = filtered.filter((item) => item.aiProbability >= 0.65).length;
     const max = Math.max(1, low, mid, high);
     return [
-      { label: "0–35% (người viết)", count: low, bar: "bg-stone-200", width: (low / max) * 100 },
+      { label: "0–35% (người viết)", count: low, bar: "bg-emerald-500", width: (low / max) * 100 },
       { label: "35–65% (chưa rõ)", count: mid, bar: "bg-stone-400", width: (mid / max) * 100 },
-      { label: "65–100% (AI tạo)", count: high, bar: "bg-stone-900", width: (high / max) * 100 },
+      { label: "65–100% (AI tạo)", count: high, bar: "bg-amber-500", width: (high / max) * 100 },
     ];
   }, [filtered]);
 
@@ -298,21 +298,21 @@ function AiStatsSection() {
         </div>
       </div>
 
-      {/* Thẻ tóm tắt AI — tông đen/trắng trực quan */}
+      {/* Thẻ tóm tắt AI — tông theo nhãn AI / người / chưa rõ */}
       <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <div className="rounded-xl border border-stone-200 bg-white p-5 shadow-sm" style={{ borderRadius: 12 }}>
           <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">Tổng tệp</p>
           <p className="mt-1 font-serif text-2xl font-semibold text-stone-900">{summary.total} tệp</p>
           <p className="mt-1 text-xs text-stone-600">Trong kho {stats.length} tệp đang lọc</p>
         </div>
-        <div className="rounded-xl border border-stone-900 bg-stone-900 p-5 shadow-sm" style={{ borderRadius: 12 }}>
-          <p className="text-xs font-semibold uppercase tracking-wide text-white">AI tạo — nền đen</p>
-          <p className="mt-1 font-serif text-2xl font-semibold text-white">{summary.ai} tệp</p>
-          <p className="mt-1 text-xs text-stone-200">Xác suất AI TB {summary.avgAi}%</p>
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-5 shadow-sm" style={{ borderRadius: 12 }}>
+          <p className="text-xs font-semibold uppercase tracking-wide text-amber-800">AI tạo</p>
+          <p className="mt-1 font-serif text-2xl font-semibold text-amber-900">{summary.ai} tệp</p>
+          <p className="mt-1 text-xs text-amber-700">Xác suất AI TB {summary.avgAi}%</p>
         </div>
-        <div className="rounded-xl border-2 border-stone-900 bg-white p-5 shadow-sm" style={{ borderRadius: 12 }}>
-          <p className="text-xs font-semibold uppercase tracking-wide text-stone-900">Người viết — nền trắng viền đen</p>
-          <p className="mt-1 font-serif text-2xl font-semibold text-stone-900">{summary.human} tệp</p>
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-5 shadow-sm" style={{ borderRadius: 12 }}>
+          <p className="text-xs font-semibold uppercase tracking-wide text-emerald-800">Người viết</p>
+          <p className="mt-1 font-serif text-2xl font-semibold text-emerald-900">{summary.human} tệp</p>
           <p className="mt-1 text-xs text-stone-600">Chưa rõ {summary.unclear} tệp</p>
         </div>
         <div className="rounded-xl border border-stone-200 bg-stone-50 p-5 shadow-sm" style={{ borderRadius: 12 }}>
@@ -391,22 +391,22 @@ function AiStatsSection() {
         </div>
       </div>
 
-      <div className="mt-5 rounded-xl border border-stone-900 bg-white p-4 shadow-sm" role="status" aria-live="polite">
-        <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">Kết quả đang lọc — đen = AI, trắng viền đen = Người, xám = Chưa rõ</p>
+      <div className="mt-5 rounded-xl border border-stone-200 bg-white p-4 shadow-sm" role="status" aria-live="polite">
+        <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">Kết quả đang lọc — amber = AI, xanh lá = Người, xám = Chưa rõ</p>
         <div className="mt-2 flex flex-wrap gap-2">
         <span className="rounded-full bg-stone-100 px-3 py-1 text-xs font-semibold text-stone-700 ring-1 ring-stone-300">
           {summary.total} tệp đang hiển thị
         </span>
-        <span className="rounded-full bg-stone-900 px-3 py-1 text-xs font-semibold text-white ring-1 ring-stone-900">
+        <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800 ring-1 ring-amber-200">
           AI tạo: {summary.ai}
         </span>
-        <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-stone-900 ring-2 ring-stone-900">
+        <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800 ring-1 ring-emerald-200">
           Người viết: {summary.human}
         </span>
         <span className="rounded-full bg-stone-100 px-3 py-1 text-xs font-semibold text-stone-600 ring-1 ring-stone-300">
           Chưa rõ: {summary.unclear}
         </span>
-        <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-stone-900 ring-1 ring-stone-900">
+        <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-stone-900 ring-1 ring-stone-200">
           TB AI {summary.avgAi}% · Độ chắc chắn TB {summary.avgConfidence}%
         </span>
         {(kindFilter !== "all" || classFilter !== "all" || verdictFilter !== "all" || minAi > 0) && (
@@ -465,20 +465,20 @@ function AiStatsSection() {
               role="img"
               aria-label={`Biểu đồ tròn AI: AI tạo ${summary.ai}, Người viết ${summary.human}, Chưa rõ ${summary.unclear}`}
             >
-              <circle cx="80" cy="80" r="60" fill="none" strokeWidth="18" className="text-stone-100" stroke="currentColor" />
-              <circle cx="80" cy="80" r="60" fill="none" strokeWidth="18" stroke="#1c1917" strokeDasharray={`${pctAi * C} ${C}`} />
+              <circle cx="80" cy="80" r="60" fill="none" strokeWidth="18" className="text-stone-200" stroke="currentColor" />
+              <circle cx="80" cy="80" r="60" fill="none" strokeWidth="18" stroke="#f59e0b" strokeDasharray={`${pctAi * C} ${C}`} />
               <circle
-                cx="80" cy="80" r="60" fill="none" strokeWidth="18" stroke="#a8a29e"
+                cx="80" cy="80" r="60" fill="none" strokeWidth="18" stroke="#059669"
                 strokeDasharray={`${pctHuman * C} ${C}`} strokeDashoffset={-pctAi * C}
               />
             </svg>
             <div className="min-w-0">
               <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">Đọc nhanh</p>
-              <p className="mt-1 text-xs leading-relaxed text-stone-600">Chấm đen = AI, chấm trắng viền đen = Người, xám = Chưa rõ.</p>
+              <p className="mt-1 text-xs leading-relaxed text-stone-600">Amber = AI, xanh lá = Người, xám = Chưa rõ.</p>
               <ul className="mt-2 space-y-2 text-sm">
-                <li className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-stone-900" /> AI tạo <strong>{summary.ai} tệp</strong></li>
-                <li className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-white ring-2 ring-stone-900" /> Người viết <strong>{summary.human} tệp</strong></li>
-                <li className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-stone-300" /> Chưa rõ <strong>{summary.unclear} tệp</strong></li>
+                <li className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-amber-500" /> AI tạo <strong>{summary.ai} tệp</strong></li>
+                <li className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-emerald-600" /> Người viết <strong>{summary.human} tệp</strong></li>
+                <li className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-stone-400" /> Chưa rõ <strong>{summary.unclear} tệp</strong></li>
                 <li className="pt-1 text-xs text-stone-500">Nhóm hỗn hợp thường rơi vào &ldquo;Chưa rõ&rdquo;.</li>
               </ul>
               <div className="mt-4 border-t border-stone-100 pt-3">
@@ -514,7 +514,7 @@ function AiStatsSection() {
                   <span className="hidden w-28 sm:block">
                     <span className="block h-2.5 overflow-hidden rounded-full bg-stone-100 ring-1 ring-stone-200" style={{ borderRadius: 999 }} role="img" aria-label={`Xác suất AI ${Math.round(item.aiProbability * 100)}%`}>
                       <span
-                        className={`block h-full ${item.verdict === "ai" ? "bg-stone-900" : item.verdict === "human" ? "bg-white ring-1 ring-stone-900" : "bg-stone-400"} transition-all duration-500 ease-out`}
+                        className={`block h-full ${item.verdict === "ai" ? "bg-amber-500" : item.verdict === "human" ? "bg-emerald-600" : "bg-stone-400"} transition-all duration-500 ease-out`}
                         style={{ width: `${Math.round(item.aiProbability * 100)}%` }}
                       />
                     </span>
@@ -548,7 +548,7 @@ function AiStatsSection() {
                         <td className="px-3 py-2">
                           <span className="font-mono font-semibold text-stone-800">{item.sample.fileName}</span>
                           <span className="block max-w-[220px] truncate text-stone-500">{item.sample.title}</span>
-                          <span className="block max-w-[220px] truncate text-stone-400">{item.signals?.[0]?.label ?? item.sample.description}</span>
+                          <span className="block max-w-[220px] truncate text-stone-500">{item.signals?.[0]?.label ?? item.sample.description}</span>
                         </td>
                         <td className="px-3 py-2">{item.sample.kind === "ai" ? "AI" : item.sample.kind === "human" ? "Người viết" : "Hỗn hợp"}</td>
                         <td className="px-3 py-2">{item.sample.className}<span className="block text-stone-500">{item.sample.uploadedAt}</span></td>
@@ -591,11 +591,11 @@ function AiStatsSection() {
               <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">Tín hiệu nổi bật trong các tệp đang lọc</p>
               <div className="mt-3 grid gap-2 md:grid-cols-2 xl:grid-cols-5">
                 {topSignals.map((signal) => (
-                  <div key={signal.label} className={`border px-3 py-2 ${signal.weight > 0 ? "border-stone-900 bg-stone-900" : "border-stone-300 bg-white"}`} style={{ borderRadius: 10 }}>
-                    <p className={`truncate text-xs font-semibold ${signal.weight > 0 ? "text-white" : "text-stone-800"}`} title={signal.label}>{signal.label}</p>
-                    <p className={`mt-1 text-xs ${signal.weight > 0 ? "text-stone-200" : "text-stone-600"}`}>Xuất hiện {signal.count} lần</p>
-                    <p className={`mt-1 text-xs font-bold ${signal.weight > 0 ? "text-white" : "text-stone-900"}`}>
-                      {signal.weight > 0 ? "■ Nghiêng AI" : "□ Nghiêng người viết"}
+                  <div key={signal.label} className={`border px-3 py-2 ${signal.weight > 0 ? "border-amber-200 bg-amber-50" : "border-emerald-200 bg-emerald-50"}`} style={{ borderRadius: 10 }}>
+                    <p className={`truncate text-xs font-semibold ${signal.weight > 0 ? "text-amber-900" : "text-emerald-900"}`} title={signal.label}>{signal.label}</p>
+                    <p className={`mt-1 text-xs ${signal.weight > 0 ? "text-amber-700" : "text-emerald-700"}`}>Xuất hiện {signal.count} lần</p>
+                    <p className={`mt-1 text-xs font-bold ${signal.weight > 0 ? "text-amber-900" : "text-emerald-900"}`}>
+                      {signal.weight > 0 ? "● Nghiêng AI" : "● Nghiêng người viết"}
                     </p>
                   </div>
                 ))}
@@ -634,6 +634,12 @@ export default function Dashboard() {
   const navigate = useNavigate();
   // Nguồn dữ liệu THẬT từ backend (UI giữ nguyên 100%).
   const {
+    status,
+    error,
+    reload,
+    assignmentId,
+    assignmentName,
+    lastScanAt,
     submissions,
     pairs: pairRelations,
     activity: recentActivity,
@@ -641,6 +647,10 @@ export default function Dashboard() {
     studentCount,
     aiResults,
   } = useBackendData();
+  const lastScanLabel =
+    lastScanAt && !Number.isNaN(Date.parse(lastScanAt))
+      ? new Date(lastScanAt).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" })
+      : null;
   const [statsMode, setStatsMode] = useState<StatsMode>("plagiarism");
   const plag = submissions.filter((s) => s.label === "plagiarism").length;
   const suspicious = submissions.filter((s) => s.label === "suspicious").length;
@@ -798,10 +808,17 @@ export default function Dashboard() {
     <div className="space-y-8">
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-stone-200/80 pb-6">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-500">PPA / Tổng quan</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-600">PPA / Tổng quan</p>
           <h1 className="mt-2 font-serif text-3xl font-semibold tracking-tight text-stone-900 md:text-4xl">Tổng quan đợt quét</h1>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-stone-600">
             Theo dõi số bài nộp, mức tương đồng cao nhất và các nhóm bài cần xem lại trước khi chấm.
+          </p>
+          <p className="mt-2 text-xs text-stone-500">
+            Đợt quét:{" "}
+            <span className="font-medium text-stone-700">
+              {assignmentName ?? assignmentId ?? "chưa chọn"}
+            </span>
+            {lastScanLabel ? ` · cập nhật ${lastScanLabel}` : ""}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2" data-guide="dashboard-export">
@@ -820,6 +837,29 @@ export default function Dashboard() {
           </Link>
         </div>
       </div>
+
+      {status === "error" && (
+        <ErrorState
+          title="Không tải được dữ liệu từ backend"
+          description={`Các số liệu bên dưới chỉ là giá trị mặc định, không phải kết quả quét.${error ? ` Chi tiết: ${error.slice(0, 240)}` : ""}`}
+          onRetry={reload}
+        />
+      )}
+
+      {status === "empty" && (
+        <EmptyState
+          title="Chưa có đợt quét nào"
+          description="Backend đã kết nối nhưng chưa có kết quả. Nạp bài nộp để bắt đầu đợt quét đầu tiên."
+          action={
+            <Link
+              to="/upload"
+              className="inline-flex items-center gap-2 rounded-xl bg-stone-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-stone-800"
+            >
+              <FaUpload /> Nạp bài nộp
+            </Link>
+          }
+        />
+      )}
 
       {/* Option chọn phần thống kê: Đạo văn | AI — không xoá nội dung, mỗi phần hiện đầy đủ */}
       <div
@@ -867,7 +907,7 @@ export default function Dashboard() {
               {aiResults.length} tệp · 34 chỉ số tĩnh · lọc theo loại, lớp, kết luận và ngưỡng AI
           </span>
           <span className="mt-2 block text-xs font-bold">
-            {statsMode === "ai" ? "● Đang chọn — nền trắng, viền đen" : "○ Bấm để mở trang thống kê AI (đen–trắng)"}
+            {statsMode === "ai" ? "● Đang chọn" : "○ Bấm để mở trang thống kê AI"}
           </span>
         </button>
       </div>
@@ -893,11 +933,11 @@ export default function Dashboard() {
         </>
       ) : (
         <>
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <InfoCard title="Tổng bài nộp" value={submissions.length} valueSuffix="bài" icon={<FaFileLines size={20} />} iconBgColor="bg-stone-100" iconColor="text-stone-700" showLink={false} />
         <InfoCard title="Cần xem lại" value={plag} valueSuffix="bài" valueColor="text-red-700" icon={<FaTriangleExclamation size={20} />} iconBgColor="bg-red-50" iconColor="text-red-700" showLink={false} />
         <InfoCard title="Tương đồng cao nhất" value={highest} valueSuffix="%" icon={<FaChartSimple size={20} />} iconBgColor="bg-amber-50" iconColor="text-amber-700" showLink={false} />
-        <InfoCard title="Tổng cặp so sánh" value={pairRelations.length} valueSuffix="cặp" icon={<FaCodeCompare size={20} />} iconBgColor="bg-violet-50" iconColor="text-violet-700" showLink={false} />
+        <InfoCard title="Tổng cặp so sánh" value={pairRelations.length} valueSuffix="cặp" icon={<FaCodeCompare size={20} />} iconBgColor="bg-stone-100" iconColor="text-stone-700" showLink={false} />
         <InfoCard title="Sinh viên" value={studentCount} valueSuffix="người" icon={<FaUsers size={20} />} iconBgColor="bg-emerald-50" iconColor="text-emerald-700" showLink={false} />
       </div>
 
@@ -906,7 +946,7 @@ export default function Dashboard() {
           <h2 id="top-pairs-title" className="flex items-center gap-2 text-sm font-semibold text-stone-900">
             <FaCodeCompare className="text-stone-500" /> Cặp tương đồng cao nhất
           </h2>
-          <Link to="/results" className="inline-flex items-center gap-1 text-xs font-semibold text-stone-700 hover:text-stone-900">
+          <Link to="/results" className="inline-flex min-h-9 items-center gap-1 py-2 text-xs font-semibold text-stone-700 hover:text-stone-900">
             Xem tất cả <FaArrowRight className="text-xs" />
           </Link>
         </div>

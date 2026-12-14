@@ -171,7 +171,7 @@ const SubmissionsList: React.FC<SubmissionsListProps> = ({
       {showViewAll && hasMore && (
         <button
           onClick={onViewAllClick}
-          className={`mt-4 flex items-center justify-center gap-2 text-sm font-medium ${linkColor} hover:opacity-80 transition-opacity bg-transparent border-none cursor-pointer w-full`}
+          className={`mt-4 flex min-h-9 items-center justify-center gap-2 py-2 text-sm font-medium ${linkColor} hover:opacity-80 transition-opacity bg-transparent border-none cursor-pointer w-full`}
         >
           {viewAllText} {viewAllCount} bài
           <FaChevronRight className="w-4 h-4" />

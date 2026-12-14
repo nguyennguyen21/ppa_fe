@@ -672,7 +672,7 @@ export default function RelationsPage() {
   return (
     <div className="space-y-8">
       <div className="border-b border-stone-200/80 pb-6">
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-500">PPA / Quan hệ</p>
+        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-600">PPA / Quan hệ</p>
         <h1 className="mt-2 flex items-center gap-2 font-serif text-3xl font-semibold tracking-tight text-stone-900 md:text-4xl">
           <FaChartSimple className="text-stone-600" /> Biểu đồ quan hệ bài đạo văn
         </h1>
@@ -703,8 +703,9 @@ export default function RelationsPage() {
                   type="button"
                   onClick={resetLayout}
                   title="Đặt lại bố cục"
+                  aria-label="Đặt lại bố cục biểu đồ"
                   data-guide="relations-reset"
-                  className="shrink-0 text-stone-600 hover:text-stone-900"
+                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-stone-600 transition-colors hover:bg-stone-100 hover:text-stone-900"
                 >
                   <FaRotateRight className="text-sm" />
                 </button>
@@ -716,6 +717,7 @@ export default function RelationsPage() {
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Tìm bài nộp…"
+                aria-label="Tìm bài nộp"
                 className="w-full border border-stone-300 bg-white py-2 pl-9 pr-3 text-sm text-stone-800 shadow-sm transition focus:border-stone-900 focus:outline-none focus:ring-2 focus:ring-amber-200"
                 style={{ borderRadius: 10 }}
               />
