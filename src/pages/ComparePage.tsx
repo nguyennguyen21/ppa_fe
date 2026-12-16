@@ -418,6 +418,8 @@ export default function ComparePage() {
   const [webSearchLoading, setWebSearchLoading] = useState<"search" | "history" | null>(null);
   const [webSearchError, setWebSearchError] = useState<string | null>(null);
   const [webSearchTarget, setWebSearchTarget] = useState<"A" | "B">("A");
+  const [webQuery, setWebQuery] = useState("");
+  const [webQueryTopK, setWebQueryTopK] = useState(5);
   const [webSearchFocus, setWebSearchFocus] = useState<{
     side: "A" | "B";
     start: number;
@@ -608,7 +610,7 @@ export default function ComparePage() {
     setWebSearch(null);
     setWebSearchLoading("search");
     try {
-      let result = await api.searchInternetCode(snippetId, controller.signal);
+      let result = await api.searchInternetCode(snippetId, controller.signal, webQueryTopK);
       // POST của backend chạy đồng bộ, nhưng vẫn polling nếu job chưa kết thúc.
       const deadline = Date.now() + SEARCH_TIMEOUT_MS;
       let pending = !isTerminalSearchStatus(result.status) && result.jobId != null;
@@ -623,6 +625,44 @@ export default function ComparePage() {
       } else if (pending) {
         setWebSearchError("Tìm kiếm chưa hoàn tất sau 3 phút. Kết quả hiển thị có thể chưa đầy đủ.");
       }
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      setWebSearch(null);
+      setWebSearchError(err instanceof Error ? err.message : "Không thể tìm kiếm trên Internet.");
+    } finally {
+      finishWebSearch(controller);
+    }
+  };
+
+  const runQuerySearch = async () => {
+    const q = webQuery.trim();
+    if (!q) {
+      setWebSearchError("Nhập từ khóa hoặc một dòng code để tìm trên Internet.");
+      return;
+    }
+
+    const controller = beginWebSearch();
+    setWebSearch(null);
+    setWebSearchLoading("search");
+    try {
+      const result = await api.searchInternetCodeByQuery(q, {
+        language: (webSearchTarget === "A" ? a : b)?.language,
+        topK: webQueryTopK,
+        signal: controller.signal,
+      });
+      // Endpoint query không tạo job/DB; map sang dạng response hiển thị sẵn có.
+      setWebSearch({
+        jobId: null,
+        snippetId: null,
+        status: "COMPLETED",
+        providers: result.providers,
+        totalQueries: result.totalQueries,
+        totalResults: result.totalResults,
+        errorMessage: null,
+        startedAt: null,
+        completedAt: null,
+        matches: (result.matches ?? []).map((m) => ({ matchId: null, ...m })),
+      });
     } catch (err) {
       if (controller.signal.aborted) return;
       setWebSearch(null);
@@ -660,6 +700,8 @@ export default function ComparePage() {
   };
 
   const focusInternetMatch = (match: InternetSearchMatchDto) => {
+    // Kết quả tìm theo từ khóa không gắn với job/snippet nên không có vị trí dòng để khoanh.
+    if (match.matchId == null) return;
     const start = match.localStartLine;
     if (start == null || start < 1) return;
     setWebSearchFocus({ side: webSearchTarget, start, end: match.localEndLine ?? start });
@@ -1039,13 +1081,42 @@ export default function ComparePage() {
               <option value="A">Bài A: {a?.fileName ?? ""}</option>
               <option value="B">Bài B: {b?.fileName ?? ""}</option>
             </select>
+            <input
+              type="text"
+              value={webQuery}
+              onChange={(e) => setWebQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void runQuerySearch();
+              }}
+              placeholder="Từ khóa hoặc một dòng code…"
+              className="w-56 rounded-lg border border-stone-200 bg-white px-2.5 py-2 text-xs text-stone-800 shadow-sm placeholder:text-stone-400"
+              aria-label="Từ khóa tìm mã nguồn trên Internet"
+            />
+            <select
+              value={webQueryTopK}
+              onChange={(e) => setWebQueryTopK(Number(e.target.value))}
+              className="rounded-lg border border-stone-200 bg-white px-2.5 py-2 text-xs font-medium text-stone-700 shadow-sm"
+              aria-label="Số kết quả tối đa (top-k)"
+            >
+              {[3, 5, 10, 15].map((k) => (
+                <option key={k} value={k}>Top {k}</option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={() => void runQuerySearch()}
+              disabled={Boolean(webSearchLoading) || !webQuery.trim()}
+              className="inline-flex items-center gap-2 rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs font-semibold text-stone-800 shadow-sm transition hover:bg-stone-50 disabled:opacity-50"
+            >
+              <FaMagnifyingGlass /> Tìm theo từ khóa
+            </button>
             <button
               type="button"
               onClick={() => void runInternetSearch()}
               disabled={Boolean(webSearchLoading) || !a || !b}
               className="inline-flex items-center gap-2 rounded-xl bg-stone-900 px-3 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-stone-800 disabled:opacity-50"
             >
-              <FaMagnifyingGlass /> {webSearchLoading ? "Đang tìm..." : "Tìm trên Internet"}
+              <FaMagnifyingGlass /> {webSearchLoading ? "Đang tìm..." : "Tìm từ bài đang chọn"}
             </button>
             <button
               type="button"

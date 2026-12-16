@@ -6,7 +6,7 @@ import type { IconType } from "react-icons";
 import { useTheme } from "../../../hook/theme-context";
 
 import { MdDashboard, MdPerson } from "react-icons/md";
-import { FaUpload, FaCodeCompare, FaListCheck, FaChartSimple, FaRobot } from "react-icons/fa6";
+import { FaUpload, FaCodeCompare, FaGlobe, FaListCheck, FaChartSimple, FaRobot } from "react-icons/fa6";
 
 // 1. Kiểu dữ liệu của từng mục menu
 export interface HamburgerBarItem {
@@ -54,6 +54,12 @@ const defaultItems: HamburgerBarItem[] = [
     label: "So sánh code",
     icon: FaCodeCompare,
     to: "/compare",
+  },
+  {
+    id: "internet-check",
+    label: "Kiểm tra Internet",
+    icon: FaGlobe,
+    to: "/internet-check",
   },
   {
     id: "relations",

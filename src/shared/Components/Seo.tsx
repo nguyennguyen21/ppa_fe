@@ -33,6 +33,11 @@ const META: Record<string, PageMeta> = {
     description:
       "Đối chiếu trực tiếp hai bài nộp ở mức dòng, xem đoạn giống nhau và tỉ lệ tương đồng.",
   },
+  "/internet-check": {
+    title: "Kiểm tra mã nguồn trên Internet — PPA",
+    description:
+      "Dán mã nguồn, tìm đoạn tương tự trên GitHub, GitLab và Stack Overflow rồi đối chiếu song song với nguồn.",
+  },
   "/relations": {
     title: "Biểu đồ quan hệ bài nộp — PPA",
     description:

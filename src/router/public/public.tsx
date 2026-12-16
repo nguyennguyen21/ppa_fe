@@ -5,6 +5,7 @@ import Dashboard from "../../pages/Dashboard";
 const UploadPage = lazy(() => import("../../pages/UploadPage"));
 const ResultsPage = lazy(() => import("../../pages/ResultsPage"));
 const ComparePage = lazy(() => import("../../pages/ComparePage"));
+const InternetCheckPage = lazy(() => import("../../pages/InternetCheckPage"));
 const RelationsPage = lazy(() => import("../../pages/RelationsPage"));
 const DetectPage = lazy(() => import("../../pages/DetectPage"));
 const AiDetectLandingPage = lazy(() => import("../../pages/AiDetectLandingPage"));
@@ -22,6 +23,7 @@ export const publicRoutes = [
   { path: "/ai-detect/cum", element: <AiClusterPage /> },
   { path: "/ai-detect/analyze", element: <DetectPage /> },
   { path: "/compare", element: <ComparePage /> },
+  { path: "/internet-check", element: <InternetCheckPage /> },
   { path: "/relations", element: <RelationsPage /> },
   { path: "/profile", element: <ProfilePage /> },
 
