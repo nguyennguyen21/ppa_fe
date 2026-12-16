@@ -17,6 +17,7 @@ export interface SimilarityPairDto {
   winnowingSimilarity?: number;
   tfidfSimilarity?: number;
   structuralSimilarity?: number;
+  astSimilarity?: number;
   severity?: string | null;
   matchingSegmentsCount?: number;
 }
