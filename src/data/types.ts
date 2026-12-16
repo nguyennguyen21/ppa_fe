@@ -27,6 +27,8 @@ export interface PairRelation {
   winnowing?: number;
   tfidf?: number;
   structural?: number;
+  /** Điểm AST-CC thật (0..100) do job AST trả về; khác với structural (metrics). */
+  ast?: number;
   /** Số đoạn trùng do backend báo cáo. */
   matchingSegments?: number;
   severity?: string;

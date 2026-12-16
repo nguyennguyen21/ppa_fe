@@ -719,7 +719,8 @@ export default function Dashboard() {
           { header: "Tổng (%)", key: "similarity", width: 10 },
           { header: "Winnowing (%)", key: "winnowing", width: 13 },
           { header: "TF-IDF (%)", key: "tfidf", width: 11 },
-          { header: "AST-CC (%)", key: "structural", width: 11 },
+          { header: "Cấu trúc (%)", key: "structural", width: 11 },
+          { header: "AST-CC (%)", key: "ast", width: 11 },
           { header: "Đoạn trùng", key: "segments", width: 10 },
         ],
         rows: [...pairRelations]
@@ -734,6 +735,7 @@ export default function Dashboard() {
             winnowing: p.winnowing ?? "",
             tfidf: p.tfidf ?? "",
             structural: p.structural ?? "",
+            ast: p.ast ?? "",
             segments: p.matchingSegments ?? "",
           })),
       },
@@ -761,8 +763,8 @@ export default function Dashboard() {
       tables: [
         {
           title: "Các cặp bài tương đồng cao",
-          columns: ["STT", "Bài A", "Sinh viên A", "Bài B", "Sinh viên B", "Tổng", "Winnowing", "TF-IDF", "AST-CC"],
-          align: ["right", "left", "left", "left", "left", "right", "right", "right", "right"],
+          columns: ["STT", "Bài A", "Sinh viên A", "Bài B", "Sinh viên B", "Tổng", "Winnowing", "TF-IDF", "Cấu trúc", "AST-CC"],
+          align: ["right", "left", "left", "left", "left", "right", "right", "right", "right", "right"],
           rows: [...pairRelations]
             .sort((x, y) => y.similarity - x.similarity)
             .map((p, i) => [
@@ -775,6 +777,7 @@ export default function Dashboard() {
               p.winnowing != null ? `${p.winnowing}%` : "—",
               p.tfidf != null ? `${p.tfidf}%` : "—",
               p.structural != null ? `${p.structural}%` : "—",
+              p.ast != null ? `${p.ast}%` : "—",
             ]),
           note: "Sắp xếp theo mức tương đồng giảm dần. Dấu — nghĩa là backend chưa trả điểm cho phương pháp đó.",
         },

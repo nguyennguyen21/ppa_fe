@@ -200,7 +200,8 @@ export default function ResultsPage() {
           { header: "Tổng (%)", key: "similarity", width: 10 },
           { header: "Winnowing (%)", key: "winnowing", width: 13 },
           { header: "TF-IDF (%)", key: "tfidf", width: 11 },
-          { header: "AST-CC (%)", key: "structural", width: 11 },
+          { header: "Cấu trúc (%)", key: "structural", width: 11 },
+          { header: "AST-CC (%)", key: "ast", width: 11 },
           { header: "Đoạn trùng", key: "segments", width: 10 },
         ],
         rows: filteredPairs.map((p, i) => ({
@@ -212,6 +213,7 @@ export default function ResultsPage() {
           winnowing: p.winnowing ?? "",
           tfidf: p.tfidf ?? "",
           structural: p.structural ?? "",
+          ast: p.ast ?? "",
           segments: p.matchingSegments ?? "",
         })),
       },
@@ -251,8 +253,8 @@ export default function ResultsPage() {
         },
         {
           title: "Cặp tương đồng",
-          columns: ["STT", "Bài A", "Bài B", "Mức", "Tổng", "Winnowing", "TF-IDF", "AST-CC"],
-          align: ["right", "left", "left", "left", "right", "right", "right", "right"],
+          columns: ["STT", "Bài A", "Bài B", "Mức", "Tổng", "Winnowing", "TF-IDF", "Cấu trúc", "AST-CC"],
+          align: ["right", "left", "left", "left", "right", "right", "right", "right", "right"],
           rows: filteredPairs.map((p, i) => [
             String(i + 1),
             p.aName,
@@ -262,6 +264,7 @@ export default function ResultsPage() {
             p.winnowing != null ? `${p.winnowing}%` : "—",
             p.tfidf != null ? `${p.tfidf}%` : "—",
             p.structural != null ? `${p.structural}%` : "—",
+            p.ast != null ? `${p.ast}%` : "—",
           ]),
         },
       ],
@@ -640,6 +643,7 @@ export default function ResultsPage() {
                   <th className="px-3 py-2 text-right">Tổng</th>
                   <th className="px-3 py-2 text-right">Winnowing</th>
                   <th className="px-3 py-2 text-right">TF-IDF</th>
+                  <th className="px-3 py-2 text-right">Cấu trúc</th>
                   <th className="px-3 py-2 text-right">AST-CC</th>
                   <th className="px-3 py-2 text-right">Đoạn trùng</th>
                   <th className="px-3 py-2">
@@ -669,6 +673,7 @@ export default function ResultsPage() {
                     <td className="px-3 py-2 text-right text-stone-700">{p.winnowing != null ? `${p.winnowing}%` : "—"}</td>
                     <td className="px-3 py-2 text-right text-stone-700">{p.tfidf != null ? `${p.tfidf}%` : "—"}</td>
                     <td className="px-3 py-2 text-right text-stone-700">{p.structural != null ? `${p.structural}%` : "—"}</td>
+                    <td className="px-3 py-2 text-right text-stone-700">{p.ast != null ? `${p.ast}%` : "—"}</td>
                     <td className="px-3 py-2 text-right text-stone-700">{p.matchingSegments ?? "—"}</td>
                     <td className="px-3 py-2 text-right">
                       <Link

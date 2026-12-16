@@ -410,6 +410,10 @@ export function buildPagesData(
         typeof dto.structuralSimilarity === "number"
           ? Math.round(dto.structuralSimilarity * 100)
           : undefined,
+      ast:
+        typeof dto.astSimilarity === "number"
+          ? Math.round(dto.astSimilarity * 100)
+          : undefined,
       matchingSegments:
         typeof dto.matchingSegmentsCount === "number" ? dto.matchingSegmentsCount : undefined,
       severity: dto.severity ?? undefined,
@@ -942,6 +946,21 @@ export function BackendDataProvider({ children }: { children: ReactNode }) {
             await waitForAnalysisJob(cloneJob.jobId);
           } catch (exception) {
             jobErrors.push(`TOKEN_CLONE: ${exception instanceof Error ? exception.message : String(exception)}`);
+          }
+        }
+
+        // AST-CC chạy trước SIMILARITY để kết quả tổng hợp đọc được cột AST-CC
+        // (job AST lưu riêng theo MethodType.AST). Lỗi AST không chặn bước sau.
+        if (shouldContinue?.() !== false) {
+          try {
+            const astJob = await api.submitAnalysisJob({
+              assignmentId: assignmentIdNow,
+              type: "AST",
+              threshold: 0.4,
+            });
+            await waitForAnalysisJob(astJob.jobId);
+          } catch (exception) {
+            jobErrors.push(`AST: ${exception instanceof Error ? exception.message : String(exception)}`);
           }
         }
 

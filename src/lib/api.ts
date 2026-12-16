@@ -17,6 +17,7 @@ export interface SimilarityPairDto {
   winnowingSimilarity?: number;
   tfidfSimilarity?: number;
   structuralSimilarity?: number;
+  astSimilarity?: number;
   severity?: string | null;
   matchingSegmentsCount?: number;
 }
@@ -167,6 +168,17 @@ export interface InternetSearchResponseDto {
   startedAt: string | null;
   completedAt: string | null;
   matches: InternetSearchMatchDto[] | null;
+}
+
+/** GET /api/v1/internet-search/query — tìm trực tiếp theo từ khóa, trả top-k. */
+export interface InternetQuerySearchResponseDto {
+  query: string | null;
+  language: string | null;
+  topK: number | null;
+  providers: string[] | null;
+  totalQueries: number | null;
+  totalResults: number | null;
+  matches: Array<Omit<InternetSearchMatchDto, "matchId">> | null;
 }
 // ---------------------------------------------------------------------------
 // Khung HTTP chung
@@ -333,12 +345,28 @@ export const api = {
   listAnalysisJobs: (limit = 20) =>
     readJson<AnalysisJobResponseDto[]>(`/api/v1/jobs/analysis?limit=${limit}`),
 
-  /** POST /api/v1/internet-search/snippets/{snippetId} — tạo job tìm code trên Internet. */
-  searchInternetCode: (snippetId: number | string, signal?: AbortSignal) =>
-    readJson<InternetSearchResponseDto>(`/api/v1/internet-search/snippets/${encodeURIComponent(String(snippetId))}`, {
-      method: "POST",
-      signal,
-    }),
+  /** POST /api/v1/internet-search/snippets/{snippetId} — tạo job tìm code trên Internet (topK tùy chọn). */
+  searchInternetCode: (snippetId: number | string, signal?: AbortSignal, topK?: number) => {
+    const qs = topK != null && topK > 0 ? `?topK=${encodeURIComponent(String(topK))}` : "";
+    return readJson<InternetSearchResponseDto>(
+      `/api/v1/internet-search/snippets/${encodeURIComponent(String(snippetId))}${qs}`,
+      { method: "POST", signal },
+    );
+  },
+
+  /** GET /api/v1/internet-search/query — tìm trực tiếp theo từ khóa, trả top-k kết quả giống nhất. */
+  searchInternetCodeByQuery: (
+    q: string,
+    opts: { language?: string; topK?: number; signal?: AbortSignal } = {},
+  ) => {
+    const params = new URLSearchParams({ q });
+    if (opts.language) params.set("language", opts.language);
+    if (opts.topK != null && opts.topK > 0) params.set("topK", String(opts.topK));
+    return readJson<InternetQuerySearchResponseDto>(
+      `/api/v1/internet-search/query?${params.toString()}`,
+      { signal: opts.signal },
+    );
+  },
 
   /** GET /api/v1/internet-search/jobs/{jobId} — lấy kết quả job tìm code trên Internet. */
   getInternetSearchJob: (jobId: number | string, signal?: AbortSignal) =>

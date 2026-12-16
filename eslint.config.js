@@ -26,7 +26,7 @@ export default defineConfig([
     },
   },
   {
-    files: ['src/shared/hook/backend-data-context.tsx', 'src/pages/ComparePage.tsx', 'src/pages/DetectPage.tsx'],
+    files: ['src/shared/hook/backend-data-context.tsx', 'src/pages/ComparePage.tsx', 'src/pages/DetectPage.tsx', 'src/pages/InternetCheckPage.tsx'],
     rules: {
       'react-hooks/set-state-in-effect': 'off',
     },
