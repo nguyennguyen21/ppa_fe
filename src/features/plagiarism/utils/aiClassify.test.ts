@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  AI_THRESHOLD,
   METRIC_GROUPS,
+  UNCERTAIN_LOW,
   analyzeCode,
   analyzeLine,
+  classifyProbability,
   detectLanguage,
   formatMetric,
 } from "./aiClassify";
@@ -57,6 +60,20 @@ describe("analyzeCode", () => {
       expect(value).toBeLessThanOrEqual(1);
     }
     expect(["ai", "human", "unclear"]).toContain(result.verdict);
+  });
+});
+
+describe("classifyProbability", () => {
+  it("dùng ngưỡng chung 0.50 / 0.40 giống backend", () => {
+    expect(AI_THRESHOLD).toBe(0.5);
+    expect(UNCERTAIN_LOW).toBe(0.4);
+
+    expect(classifyProbability(0.8)).toBe("ai");
+    expect(classifyProbability(0.5)).toBe("ai");
+    expect(classifyProbability(0.45)).toBe("unclear");
+    expect(classifyProbability(0.4)).toBe("unclear");
+    expect(classifyProbability(0.2)).toBe("human");
+    expect(classifyProbability(Number.NaN)).toBe("unclear");
   });
 });
 

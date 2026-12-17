@@ -4,12 +4,12 @@ import { FaArrowRight, FaChartSimple, FaClock, FaCodeCompare, FaDownload, FaFile
 import type { Submission } from "../data/types";
 import type { LibrarySample } from "../data/aiSampleTypes";
 import { useBackendData, languageFromFileName } from "../shared/hook/backend-data-context";
-import { type Verdict } from "../features/plagiarism/utils/aiClassify";
+import { type Verdict, AI_THRESHOLD, UNCERTAIN_LOW } from "../features/plagiarism/utils/aiClassify";
 import { EmptyState, ErrorState } from "../shared/Components/UI/feedback/StatePanel";
 import InfoCard from "../shared/Components/UI/cart/InfoCard";
 import PaginationControl from "../shared/Components/UI/Pagination/PaginationControl";
 import ClustersCard from "../shared/Components/UI/cart/ClustersCard";
-import SubmissionsList from "../shared/Components/UI/list/submitlist";
+import SubmissionsList from "../shared/Components/UI/list/SubmissionsList";
 import ExportButtons from "../features/plagiarism/components/ExportButtons";
 import { exportExcel, exportPdf, nowLabel, safeFileName } from "../features/plagiarism/utils/export";
 import { useToast } from "../shared/Components/UI/feedback/Toast";
@@ -204,14 +204,16 @@ function AiStatsSection() {
   const pctHuman = summary.total > 0 ? summary.human / summary.total : 0;
 
   const aiBuckets = useMemo(() => {
-    const low = filtered.filter((item) => item.aiProbability <= 0.35).length;
-    const mid = filtered.filter((item) => item.aiProbability > 0.35 && item.aiProbability < 0.65).length;
-    const high = filtered.filter((item) => item.aiProbability >= 0.65).length;
+    const low = filtered.filter((item) => item.aiProbability < UNCERTAIN_LOW).length;
+    const mid = filtered.filter(
+      (item) => item.aiProbability >= UNCERTAIN_LOW && item.aiProbability < AI_THRESHOLD,
+    ).length;
+    const high = filtered.filter((item) => item.aiProbability >= AI_THRESHOLD).length;
     const max = Math.max(1, low, mid, high);
     return [
-      { label: "0–35% (người viết)", count: low, bar: "bg-emerald-500", width: (low / max) * 100 },
-      { label: "35–65% (chưa rõ)", count: mid, bar: "bg-stone-400", width: (mid / max) * 100 },
-      { label: "65–100% (AI tạo)", count: high, bar: "bg-amber-500", width: (high / max) * 100 },
+      { label: "0–40% (người viết)", count: low, bar: "bg-emerald-500", width: (low / max) * 100 },
+      { label: "40–50% (chưa rõ)", count: mid, bar: "bg-stone-400", width: (mid / max) * 100 },
+      { label: "50–100% (AI tạo)", count: high, bar: "bg-amber-500", width: (high / max) * 100 },
     ];
   }, [filtered]);
 

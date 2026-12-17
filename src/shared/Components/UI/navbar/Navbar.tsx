@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { FaMoon, FaSun } from "react-icons/fa6";
 
 import SwitchButton from "../Button/SwitchButton";
-import HamburgerBar from "./HambugerBar";
+import HamburgerBar from "./HamburgerBar";
 
 import SettingsMenu from "./SettingsMenu";
 import { useTheme } from "../../../hook/theme-context";

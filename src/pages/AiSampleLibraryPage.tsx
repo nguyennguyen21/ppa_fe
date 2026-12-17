@@ -13,7 +13,6 @@ import { useBackendData, type AiFileResult } from "../shared/hook/backend-data-c
 import {
   analyzeCode,
   analyzeLine,
-  type AnalysisResult,
 } from "../features/plagiarism/utils/aiClassify";
 
 const kindMeta = {
@@ -48,25 +47,6 @@ const filters: Array<{ id: Filter; label: string }> = [
   { id: "human", label: "Người viết" },
   { id: "mixed", label: "Hỗn hợp" },
 ];
-
-const verdictChip = (analysis: AnalysisResult) => {
-  if (analysis.verdict === "ai") {
-    return {
-      text: `${Math.round(analysis.aiProbability * 100)}% AI`,
-      className: "bg-amber-50 text-amber-800 ring-amber-200",
-    };
-  }
-  if (analysis.verdict === "human") {
-    return {
-      text: `${Math.round(analysis.humanProbability * 100)}% người viết`,
-      className: "bg-emerald-50 text-emerald-800 ring-emerald-200",
-    };
-  }
-  return {
-    text: `${Math.round(analysis.aiProbability * 100)}% AI · chưa rõ`,
-    className: "bg-stone-100 text-stone-700 ring-stone-200",
-  };
-};
 
 /** Nhãn kết luận lấy trực tiếp từ backend (không suy từ confidence). */
 const backendVerdictChip = (result: AiFileResult) => {
@@ -103,7 +83,9 @@ function SampleCard({
   const Icon = meta.icon;
   const content = code ?? sample.code;
   const analysis = useMemo(() => analyzeCode(content), [content]);
-  const verdict = backend ? backendVerdictChip(backend) : verdictChip(analysis);
+  const verdict = backend
+    ? backendVerdictChip(backend)
+    : { text: "Chưa có kết quả backend", className: "bg-stone-100 text-stone-700 ring-stone-200" };
   const preview = previewLines(content);
   const lineTones = useMemo(
     () => preview.map((line, index) => analyzeLine(line, analysis.language, index + 1).tone),
