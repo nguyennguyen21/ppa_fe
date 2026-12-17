@@ -9,6 +9,7 @@ import {
 } from "react-icons/fa6";
 import type { SampleKind } from "../data/aiSampleTypes";
 import { useBackendData } from "../shared/hook/backend-data-context";
+import { AI_THRESHOLD, UNCERTAIN_LOW } from "../features/plagiarism/utils/aiClassify";
 
 interface LandingCardData {
   id: string;
@@ -55,10 +56,10 @@ const icons = {
 } as const;
 
 const verdictLabel = (averageAi: number) => {
-  if (averageAi >= 0.65) {
+  if (averageAi >= AI_THRESHOLD) {
     return `${Math.round(averageAi * 100)}% AI`;
   }
-  if (averageAi <= 0.35) {
+  if (averageAi < UNCERTAIN_LOW) {
     return `${Math.round((1 - averageAi) * 100)}% người viết`;
   }
   return `${Math.round(averageAi * 100)}% AI · chưa rõ`;

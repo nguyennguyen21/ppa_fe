@@ -184,8 +184,24 @@ export interface InternetQuerySearchResponseDto {
 // Khung HTTP chung
 // ---------------------------------------------------------------------------
 
+let csrfTokenCache: string | null = null;
+
 async function readJson<T>(url: string, init: RequestInit = {}): Promise<T> {
-  const response = await fetch(url, init);
+  const method = (init.method ?? "GET").toUpperCase();
+  const headers = new Headers(init.headers);
+  if (!["GET", "HEAD", "OPTIONS", "TRACE"].includes(method)) {
+    if (!csrfTokenCache) {
+      const bootstrap = await fetch("/api/v1/security/csrf", { credentials: "same-origin" });
+      if (!bootstrap.ok) throw new Error(`HTTP ${bootstrap.status} /api/v1/security/csrf`);
+      const payload = (await bootstrap.json()) as { token?: string };
+      csrfTokenCache = typeof payload.token === "string" && payload.token.length > 0
+        ? payload.token
+        : null;
+    }
+    if (!csrfTokenCache) throw new Error("Backend did not provide a CSRF token");
+    headers.set("X-XSRF-TOKEN", csrfTokenCache);
+  }
+  const response = await fetch(url, { ...init, headers });
   if (!response.ok) {
     let detail: string | undefined;
     try {

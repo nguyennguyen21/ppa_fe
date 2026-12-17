@@ -5,6 +5,11 @@
 // với xu hướng thường gặp của code do AI sinh và code sinh viên viết tay, rồi
 // cộng điểm có trọng số. Đây là mô hình heuristic minh hoạ — không thay thế
 // công cụ phát hiện AI chuyên dụng.
+//
+// Ngưỡng kết luận dùng chung với backend
+// (`makko.dev.application.service.classification.ClassificationPolicy`):
+// AI >= 0.50, vùng chưa chắc chắn [0.40, 0.50), Human < 0.40. Khi đã có kết quả
+// backend, backend là nguồn quyết định; heuristic này chỉ dùng khi offline.
 // ---------------------------------------------------------------------------
 
 export type CodeLanguage =
@@ -307,6 +312,21 @@ export interface Signal {
 }
 
 export type Verdict = "ai" | "human" | "unclear";
+
+/**
+ * Ngưỡng phân loại dùng chung, đồng bộ với backend `ClassificationPolicy`.
+ * Đây là một nguồn sự thật duy nhất ở frontend để tránh lệch ngưỡng.
+ */
+export const AI_THRESHOLD = 0.5;
+export const UNCERTAIN_LOW = 0.4;
+
+/** Áp ngưỡng dùng chung lên xác suất AI. */
+export function classifyProbability(aiProbability: number): Verdict {
+  if (!Number.isFinite(aiProbability)) return "unclear";
+  if (aiProbability >= AI_THRESHOLD) return "ai";
+  if (aiProbability >= UNCERTAIN_LOW) return "unclear";
+  return "human";
+}
 
 export interface AnalysisResult {
   language: CodeLanguage;
@@ -1126,9 +1146,7 @@ export function analyzeCode(source: string): AnalysisResult {
   const aiProbability = 1 / (1 + Math.exp(-1.35 * scaledScore));
   const humanProbability = 1 - aiProbability;
 
-  let verdict: Verdict = "unclear";
-  if (aiProbability >= 0.65) verdict = "ai";
-  else if (aiProbability <= 0.35) verdict = "human";
+  const verdict: Verdict = classifyProbability(aiProbability);
 
   const confidence = verdict === "ai"
     ? aiProbability
